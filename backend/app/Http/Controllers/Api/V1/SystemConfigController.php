@@ -68,7 +68,8 @@ class SystemConfigController extends Controller
      */
     public function getOpenAiStatus()
     {
-        $key = env('OPENAI_API_KEY') ?: AppSetting::get('openai_api_key');
+        $openaiEnabled = AppSetting::get('openai_enabled', '1') === '1';
+        $key = $openaiEnabled ? (env('OPENAI_API_KEY') ?: AppSetting::get('openai_api_key')) : null;
         return response()->json([
             'success' => true,
             'configured' => !empty($key),
@@ -103,7 +104,8 @@ class SystemConfigController extends Controller
             return response()->json(['success' => false, 'message' => 'Valid lat and lon are required.'], 422);
         }
 
-        $googleKey = env('GOOGLE_MAPS_API_KEY') ?: AppSetting::get('google_maps_api_key');
+        $mapsEnabled = AppSetting::get('google_maps_enabled', '1') === '1';
+        $googleKey = $mapsEnabled ? (env('GOOGLE_MAPS_API_KEY') ?: AppSetting::get('google_maps_api_key')) : null;
         if (!empty($googleKey)) {
             try {
                 $res = \Illuminate\Support\Facades\Http::timeout(8)->get(

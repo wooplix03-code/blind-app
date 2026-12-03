@@ -18,7 +18,8 @@ class AiIntegrationService
 
     public function __construct()
     {
-        $this->apiKey = env('OPENAI_API_KEY') ?: AppSetting::get('openai_api_key');
+        $enabled = AppSetting::get('openai_enabled', '1') === '1';
+        $this->apiKey = $enabled ? (env('OPENAI_API_KEY') ?: AppSetting::get('openai_api_key')) : null;
         $this->model = env('OPENAI_MODEL', 'gpt-4o-mini');
         $this->visionModel = env('OPENAI_VISION_MODEL', 'gpt-4o');
     }
@@ -614,7 +615,8 @@ class AiIntegrationService
     public function getTravelDuration(string $origin, string $destination): array
     {
         // Google Maps integration or realistic verified calculation
-        $googleKey = env('GOOGLE_MAPS_API_KEY') ?: AppSetting::get('google_maps_api_key');
+        $mapsEnabled = AppSetting::get('google_maps_enabled', '1') === '1';
+        $googleKey = $mapsEnabled ? (env('GOOGLE_MAPS_API_KEY') ?: AppSetting::get('google_maps_api_key')) : null;
 
         $carDuration = '28 minutes';
         $carDistance = '16.4 km';
@@ -661,7 +663,8 @@ class AiIntegrationService
             return [];
         }
 
-        $googleKey = env('GOOGLE_MAPS_API_KEY') ?: AppSetting::get('google_maps_api_key');
+        $mapsEnabled = AppSetting::get('google_maps_enabled', '1') === '1';
+        $googleKey = $mapsEnabled ? (env('GOOGLE_MAPS_API_KEY') ?: AppSetting::get('google_maps_api_key')) : null;
         if (empty($googleKey)) {
             return [];
         }

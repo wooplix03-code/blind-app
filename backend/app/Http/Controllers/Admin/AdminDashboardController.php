@@ -268,7 +268,35 @@ class AdminDashboardController extends Controller
             AppSetting::set('app_name', trim($request->app_name), 'general', 'Platform Name');
         }
 
+        // Save enabled/disabled states when submitted from the main form
+        foreach (['openai_enabled', 'google_maps_enabled', 'firebase_enabled', 'weather_enabled', 'twilio_enabled'] as $toggleKey) {
+            if ($request->has($toggleKey . '_present')) {
+                AppSetting::set($toggleKey, $request->has($toggleKey) ? '1' : '0', 'toggle', "Enable/Disable {$toggleKey}");
+            }
+        }
+
         return back()->with('success', 'System settings saved successfully.');
+    }
+
+    /**
+     * Quick 1-click Enable/Disable toggle for any API integration
+     */
+    public function toggleIntegration(Request $request)
+    {
+        $this->ensureAuthenticated();
+
+        $allowed = ['openai_enabled', 'google_maps_enabled', 'firebase_enabled', 'weather_enabled', 'twilio_enabled'];
+        $key = $request->input('key');
+        if (!in_array($key, $allowed, true)) {
+            return back()->withErrors(['toggle' => 'Invalid integration key.']);
+        }
+
+        $current = AppSetting::get($key, '1');
+        $next = ($current === '1' || $current === 1 || $current === true) ? '0' : '1';
+        AppSetting::set($key, $next, 'toggle', "Enable/Disable {$key}");
+
+        $label = ucwords(str_replace(['_enabled', '_'], ['', ' '], $key));
+        return back()->with('success', "{$label} has been " . ($next === '1' ? 'enabled' : 'disabled') . '.');
     }
 
     protected function ensureAuthenticated()

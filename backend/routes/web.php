@@ -24,4 +24,5 @@ Route::prefix('admin')->name('admin.')->group(function () {
     Route::get('/ai-monitoring', [AdminDashboardController::class, 'aiMonitoring'])->name('ai.monitoring');
     Route::get('/settings', [AdminDashboardController::class, 'settings'])->name('settings');
     Route::post('/settings', [AdminDashboardController::class, 'saveSettings'])->name('settings.save');
+    Route::post('/settings/toggle', [AdminDashboardController::class, 'toggleIntegration'])->name('settings.toggle');
 });

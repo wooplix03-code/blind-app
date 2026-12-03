@@ -9,8 +9,8 @@
         <p class="text-muted mb-0 small">Real-time statistics for Wezey AI Accessibility Network</p>
     </div>
     <div>
-        <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 rounded-pill">
-            <i class="bi bi-circle-fill me-1 small"></i> System Operational
+        <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 rounded-pill d-inline-flex align-items-center gap-2">
+            <span class="live-pulse-dot"></span> System Operational
         </span>
     </div>
 </div>
