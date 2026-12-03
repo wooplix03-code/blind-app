@@ -7,10 +7,10 @@
     .dash-hero {
         position: relative;
         overflow: hidden;
-        background: linear-gradient(135deg, #0b1933 0%, #143666 55%, #0284c7 100%);
-        border-radius: 1.35rem;
+        background: linear-gradient(135deg, #312e81 0%, #4f46e5 55%, #6366f1 100%);
+        border-radius: 1rem;
         color: #fff;
-        box-shadow: 0 20px 45px -15px rgba(2, 132, 199, 0.45);
+        box-shadow: 0 20px 45px -15px rgba(99, 102, 241, 0.45);
         animation: fadeSlideUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
     }
     .dash-hero-orb {
