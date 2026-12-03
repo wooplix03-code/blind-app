@@ -60,6 +60,8 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const [captureCountdown, setCaptureCountdown] = useState<number | null>(null);
   const countdownRef = useRef<any>(null);
+  const silenceTimerRef = useRef<any>(null);
+  const silenceRetryRef = useRef<number>(0);
 
   // Login Form State
   const [loginPhone, setLoginPhone] = useState('');
@@ -113,6 +115,7 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
     return () => {
       speechEngine.stopListening();
       clearTimeout(timeoutRef.current);
+      clearTimeout(silenceTimerRef.current);
       stopCamera();
     };
   }, [view]);
@@ -277,7 +280,10 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
   /**
    * Start Live Voice Speech Recognition for a specific field.
    */
-  const startVoiceInput = async (field: 'name' | 'phone' | 'email' | 'face') => {
+  const startVoiceInput = async (field: 'name' | 'phone' | 'email' | 'face', retryAttempt = 0) => {
+    clearTimeout(silenceTimerRef.current);
+    silenceRetryRef.current = retryAttempt;
+
     if (field === 'face') {
       startCamera();
       return;
@@ -301,9 +307,39 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
     speechEngine.speak(prompt, () => {
       setIsListening(true);
       setInterimText('');
+      let heardAnything = false;
+
+      // 5-second silence timeout: re-prompt up to 3 times, then exit gracefully
+      clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = setTimeout(() => {
+        if (heardAnything) return;
+        speechEngine.stopListening();
+        setIsListening(false);
+        const nextRetry = silenceRetryRef.current + 1;
+        if (nextRetry < 3) {
+          startVoiceInput(field, nextRetry);
+        } else {
+          const byeMsg = 'We have not heard from you, please try again later, thank you.';
+          setStatusSpeech(byeMsg);
+          speechEngine.speak(byeMsg, () => {
+            try {
+              const capApp = (window as any).Capacitor?.Plugins?.App;
+              if (capApp?.exitApp) {
+                capApp.exitApp();
+                return;
+              }
+            } catch {
+              // Web fallback: return to Welcome screen
+            }
+            setView('welcome');
+          });
+        }
+      }, 5000);
 
       const started = speechEngine.startListening(
         (text, isFinal) => {
+          heardAnything = true;
+          clearTimeout(silenceTimerRef.current);
           setInterimText(text);
 
           if (field === 'name') updateName(text);
@@ -316,11 +352,13 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
         },
         (err) => {
           console.log('Voice capture error:', err);
+          clearTimeout(silenceTimerRef.current);
           setIsListening(false);
         }
       );
 
       if (!started) {
+        clearTimeout(silenceTimerRef.current);
         setIsListening(false);
       }
     });

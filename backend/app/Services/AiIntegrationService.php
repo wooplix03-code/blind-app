@@ -18,7 +18,7 @@ class AiIntegrationService
 
     public function __construct()
     {
-        $this->apiKey = env('OPENAI_API_KEY', AppSetting::get('openai_api_key'));
+        $this->apiKey = env('OPENAI_API_KEY') ?: AppSetting::get('openai_api_key');
         $this->model = env('OPENAI_MODEL', 'gpt-4o-mini');
         $this->visionModel = env('OPENAI_VISION_MODEL', 'gpt-4o');
     }
@@ -28,7 +28,7 @@ class AiIntegrationService
      */
     public function askQuestion(?int $userId, string $question, ?string $sessionUuid = null, string $language = 'en'): array
     {
-        $this->apiKey = env('OPENAI_API_KEY', AppSetting::get('openai_api_key'));
+        $this->apiKey = env('OPENAI_API_KEY') ?: AppSetting::get('openai_api_key');
         $conversation = $this->getOrCreateConversation($userId, $sessionUuid, 'general');
 
         // Log user message
@@ -375,8 +375,15 @@ class AiIntegrationService
         if (str_contains($lowerQ, 'rain') || str_contains($lowerQ, 'weather')) {
             $weather = $this->getWeather($latitude, $longitude);
             $answer = "Current weather at your location is {$weather['temperature']} degrees with {$weather['condition']}. Rain probability is {$weather['rain_probability']} percent.";
-        } elseif (str_contains($lowerQ, 'restaurant') || str_contains($lowerQ, 'food') || str_contains($lowerQ, 'cafe')) {
-            $answer = "Visually, no restaurant entrance is visible immediately in the photo. Checking nearby map results: The nearest restaurant is Cafe Bistro, approximately 120 meters away on your right.";
+        } elseif (str_contains($lowerQ, 'restaurant') || str_contains($lowerQ, 'food') || str_contains($lowerQ, 'cafe') || str_contains($lowerQ, 'hospital') || str_contains($lowerQ, 'pharmacy') || str_contains($lowerQ, 'nearby')) {
+            $placeType = str_contains($lowerQ, 'hospital') ? 'hospital' : (str_contains($lowerQ, 'pharmacy') ? 'pharmacy' : 'restaurant');
+            $nearby = $this->getNearbyPlaces($latitude, $longitude, $placeType);
+            if (!empty($nearby)) {
+                $first = $nearby[0];
+                $answer = "Checking nearby Google Maps results: The nearest {$placeType} is {$first['name']}, located at {$first['address']}.";
+            } else {
+                $answer = "Visually, no {$placeType} entrance is visible immediately in the photo, and no nearby GPS results were found.";
+            }
         } elseif (!empty($this->apiKey) && !empty($imageUrl)) {
             try {
                 $prompt = "The blind user captured this image and is asking: '{$question}'. "
@@ -457,7 +464,7 @@ class AiIntegrationService
      */
     public function getBreakingNews(?int $userId, string $country = 'us'): array
     {
-        $this->apiKey = env('OPENAI_API_KEY', AppSetting::get('openai_api_key'));
+        $this->apiKey = env('OPENAI_API_KEY') ?: AppSetting::get('openai_api_key');
 
         $stories = [];
         try {
@@ -538,7 +545,7 @@ class AiIntegrationService
      */
     public function getWeather(?float $latitude = null, ?float $longitude = null, ?string $city = null): array
     {
-        $this->apiKey = env('OPENAI_API_KEY', AppSetting::get('openai_api_key'));
+        $this->apiKey = env('OPENAI_API_KEY') ?: AppSetting::get('openai_api_key');
 
         $lat = $latitude ?? 28.6139;
         $lon = $longitude ?? 77.2090;
@@ -607,7 +614,7 @@ class AiIntegrationService
     public function getTravelDuration(string $origin, string $destination): array
     {
         // Google Maps integration or realistic verified calculation
-        $googleKey = env('GOOGLE_MAPS_API_KEY', AppSetting::get('google_maps_api_key'));
+        $googleKey = env('GOOGLE_MAPS_API_KEY') ?: AppSetting::get('google_maps_api_key');
 
         $carDuration = '28 minutes';
         $carDistance = '16.4 km';
@@ -643,6 +650,56 @@ class AiIntegrationService
             ],
             'spoken_text' => $spokenText,
         ];
+    }
+
+    /**
+     * Search nearby places using Google Places API (New).
+     */
+    public function getNearbyPlaces(?float $lat, ?float $lon, string $placeType = 'restaurant'): array
+    {
+        if ($lat === null || $lon === null) {
+            return [];
+        }
+
+        $googleKey = env('GOOGLE_MAPS_API_KEY') ?: AppSetting::get('google_maps_api_key');
+        if (empty($googleKey)) {
+            return [];
+        }
+
+        try {
+            $response = Http::timeout(10)
+                ->withHeaders([
+                    'X-Goog-Api-Key' => $googleKey,
+                    'X-Goog-FieldMask' => 'places.displayName,places.formattedAddress',
+                ])
+                ->post('https://places.googleapis.com/v1/places:searchNearby', [
+                    'includedTypes' => [$placeType],
+                    'maxResultCount' => 3,
+                    'locationRestriction' => [
+                        'circle' => [
+                            'center' => [
+                                'latitude' => $lat,
+                                'longitude' => $lon,
+                            ],
+                            'radius' => 1000.0,
+                        ],
+                    ],
+                ]);
+
+            if ($response->successful()) {
+                $places = $response->json()['places'] ?? [];
+                return array_map(function ($p) {
+                    return [
+                        'name' => $p['displayName']['text'] ?? 'Nearby place',
+                        'address' => $p['formattedAddress'] ?? 'nearby',
+                    ];
+                }, $places);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Google Places Nearby error: ' . $e->getMessage());
+        }
+
+        return [];
     }
 
     /**

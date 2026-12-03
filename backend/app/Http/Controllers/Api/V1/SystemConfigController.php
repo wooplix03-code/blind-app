@@ -68,7 +68,7 @@ class SystemConfigController extends Controller
      */
     public function getOpenAiStatus()
     {
-        $key = env('OPENAI_API_KEY', AppSetting::get('openai_api_key'));
+        $key = env('OPENAI_API_KEY') ?: AppSetting::get('openai_api_key');
         return response()->json([
             'success' => true,
             'configured' => !empty($key),
@@ -89,6 +89,73 @@ class SystemConfigController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'OpenAI API key saved successfully.',
+        ]);
+    }
+
+    /**
+     * Reverse geocode GPS coordinates using Google Maps Geocoding API (with OSM Nominatim fallback).
+     */
+    public function reverseGeocode(Request $request)
+    {
+        $lat = $request->query('lat');
+        $lon = $request->query('lon');
+        if (!is_numeric($lat) || !is_numeric($lon)) {
+            return response()->json(['success' => false, 'message' => 'Valid lat and lon are required.'], 422);
+        }
+
+        $googleKey = env('GOOGLE_MAPS_API_KEY') ?: AppSetting::get('google_maps_api_key');
+        if (!empty($googleKey)) {
+            try {
+                $res = \Illuminate\Support\Facades\Http::timeout(8)->get(
+                    'https://maps.googleapis.com/maps/api/geocode/json',
+                    ['latlng' => "{$lat},{$lon}", 'key' => $googleKey]
+                );
+                if ($res->successful() && ($res->json()['status'] ?? '') === 'OK') {
+                    $first = $res->json()['results'][0] ?? null;
+                    if (!empty($first['formatted_address'])) {
+                        return response()->json([
+                            'success' => true,
+                            'provider' => 'google_maps',
+                            'location_name' => $first['formatted_address'],
+                        ]);
+                    }
+                }
+            } catch (\Throwable $e) {
+                // fallback below
+            }
+        }
+
+        try {
+            $nom = \Illuminate\Support\Facades\Http::timeout(8)
+                ->withHeaders(['User-Agent' => 'WezeyAccessibilityApp/1.0'])
+                ->get('https://nominatim.openstreetmap.org/reverse', [
+                    'format' => 'jsonv2',
+                    'lat' => $lat,
+                    'lon' => $lon,
+                ]);
+            if ($nom->successful()) {
+                $geo = $nom->json();
+                $place = $geo['address']['suburb']
+                    ?? $geo['address']['neighbourhood']
+                    ?? $geo['address']['city']
+                    ?? $geo['address']['town']
+                    ?? ($geo['display_name'] ?? null);
+                if (!empty($place)) {
+                    return response()->json([
+                        'success' => true,
+                        'provider' => 'nominatim',
+                        'location_name' => $place,
+                    ]);
+                }
+            }
+        } catch (\Throwable $e) {
+            // ignore
+        }
+
+        return response()->json([
+            'success' => true,
+            'provider' => 'coordinates',
+            'location_name' => round((float) $lat, 4) . ', ' . round((float) $lon, 4),
         ]);
     }
 }

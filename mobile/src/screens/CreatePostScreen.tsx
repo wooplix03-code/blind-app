@@ -18,10 +18,11 @@ interface TaggablePerson {
 export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentUser }) => {
   const [step, setStep] = useState<number>(1);
   const [capturedPhotoUrl, setCapturedPhotoUrl] = useState<string | null>(null);
-  const [locationName, setLocationName] = useState<string>('Central City Plaza');
+  const [locationName, setLocationName] = useState<string>('Detecting location...');
   const [caption, setCaption] = useState<string>('A beautiful day sharing a moment on Wezey.');
   const [isCameraActive, setIsCameraActive] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [blurWarning, setBlurWarning] = useState<string | null>(null);
 
   // Step 2: Friends / People to tag
   const [tagCandidates, setTagCandidates] = useState<TaggablePerson[]>([]);
@@ -32,6 +33,8 @@ export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentU
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const step2TouchStartX = useRef<number | null>(null);
+  const step2WaitTimerRef = useRef<any>(null);
 
   const stopCamera = () => {
     if (mediaStreamRef.current) {
@@ -71,6 +74,31 @@ export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentU
     speechEngine.speak('Step 1: Capture Photo. The camera is on. Tap the screen to take a photo, or choose a photo.');
     startCamera();
 
+    // Auto GPS location detection + reverse geocoding
+    if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const { latitude, longitude } = pos.coords;
+          try {
+            const geoRes = await api.reverseGeocode(latitude, longitude);
+            if (geoRes?.location_name) {
+              setLocationName(geoRes.location_name);
+            } else {
+              setLocationName(`${latitude.toFixed(4)}, ${longitude.toFixed(4)}`);
+            }
+          } catch {
+            setLocationName(`${latitude.toFixed(4)}, ${longitude.toFixed(4)}`);
+          }
+        },
+        () => {
+          setLocationName((prev) => (prev === 'Detecting location...' ? 'Current Location' : prev));
+        },
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    } else {
+      setLocationName('Current Location');
+    }
+
     // Preload friends first, then community members as tagging candidates
     Promise.all([
       api.getFriends().catch(() => ({ friends: [], suggestions: [] })),
@@ -92,15 +120,79 @@ export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentU
     });
 
     return () => {
+      clearTimeout(step2WaitTimerRef.current);
       stopCamera();
     };
   }, [currentUser?.id]);
 
+  // Step 2: 5-second waiting reminder if user has not swiped left/right
+  useEffect(() => {
+    clearTimeout(step2WaitTimerRef.current);
+    if (step === 2) {
+      step2WaitTimerRef.current = setTimeout(() => {
+        speechEngine.speak(
+          'System is waiting. Please swipe left to tag someone or swipe right to proceed to the next step.'
+        );
+      }, 5000);
+    }
+    return () => clearTimeout(step2WaitTimerRef.current);
+  }, [step]);
+
+  /**
+   * Laplacian variance blur check on captured canvas.
+   * Returns true if image is too blurry (low edge contrast).
+   */
+  const isCanvasBlurry = (canvas: HTMLCanvasElement): boolean => {
+    try {
+      const w = 120;
+      const h = 90;
+      const tmp = document.createElement('canvas');
+      tmp.width = w;
+      tmp.height = h;
+      const tctx = tmp.getContext('2d');
+      if (!tctx) return false;
+      tctx.drawImage(canvas, 0, 0, w, h);
+      const data = tctx.getImageData(0, 0, w, h).data;
+
+      const gray = new Float32Array(w * h);
+      for (let i = 0; i < w * h; i++) {
+        const idx = i * 4;
+        gray[i] = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+      }
+
+      let sum = 0;
+      let sumSq = 0;
+      let count = 0;
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const lap =
+            gray[(y - 1) * w + x] +
+            gray[(y + 1) * w + x] +
+            gray[y * w + (x - 1)] +
+            gray[y * w + (x + 1)] -
+            4 * gray[y * w + x];
+          sum += lap;
+          sumSq += lap * lap;
+          count++;
+        }
+      }
+      const mean = sum / count;
+      const variance = sumSq / count - mean * mean;
+      return variance < 35;
+    } catch {
+      return false;
+    }
+  };
+
   const advanceToTagging = () => {
+    setBlurWarning(null);
     speechEngine.playCue('success');
-    speechEngine.speak('Step 2: Tag friends if anyone is with you, or tap Next Step.', () => {
-      setStep(2);
-    });
+    speechEngine.speak(
+      'Step 2: Do you want to tag anyone in this photo? Swipe left for yes, or swipe right for no.',
+      () => {
+        setStep(2);
+      }
+    );
   };
 
   const handleCapture = () => {
@@ -115,6 +207,12 @@ export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentU
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          if (isCanvasBlurry(canvas)) {
+            speechEngine.playCue('alert');
+            setBlurWarning('Photo is blurry. Please hold steady and capture again.');
+            speechEngine.speak('Photo is blur, please capture photo again.');
+            return;
+          }
           capturedUrl = canvas.toDataURL('image/jpeg', 0.85);
         }
       } catch (err) {
@@ -278,6 +376,24 @@ export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentU
 
           {/* Step 1: Capture */}
           {step === 1 && (
+            <>
+            {blurWarning && (
+              <div
+                style={{
+                  marginBottom: '0.85rem',
+                  padding: '0.75rem 1rem',
+                  borderRadius: '0.9rem',
+                  backgroundColor: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  color: '#b91c1c',
+                  fontSize: '0.88rem',
+                  fontWeight: 700,
+                  textAlign: 'center',
+                }}
+              >
+                ⚠️ {blurWarning}
+              </div>
+            )}
             <div
               onClick={!capturedPhotoUrl ? handleCapture : undefined}
               className="craft-card"
@@ -353,6 +469,7 @@ export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentU
                 />
               </div>
             </div>
+            </>
           )}
 
           {/* Steps 2-4 Preview + Interactive Controls */}
@@ -383,7 +500,33 @@ export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentU
               )}
 
               {step === 2 && (
-                <div className="craft-card" style={{ padding: '1rem 1.15rem', borderRadius: '1.2rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                <div
+                  className="craft-card"
+                  onTouchStart={(e) => {
+                    step2TouchStartX.current = e.touches[0].clientX;
+                  }}
+                  onTouchEnd={(e) => {
+                    if (step2TouchStartX.current === null) return;
+                    const dx = e.changedTouches[0].clientX - step2TouchStartX.current;
+                    step2TouchStartX.current = null;
+                    if (dx > 60) {
+                      // Swipe Right -> No tagging, proceed to Step 3
+                      clearTimeout(step2WaitTimerRef.current);
+                      speechEngine.playCue('success');
+                      setStep(3);
+                      speechEngine.speak(`Tagging completed. Step 3, your current location is ${locationName}. Location completed.`);
+                    } else if (dx < -60) {
+                      // Swipe Left -> Yes, tag someone
+                      clearTimeout(step2WaitTimerRef.current);
+                      speechEngine.playCue('mic_start');
+                      speechEngine.speak('Please select or filter a friend below to tag them.');
+                    }
+                  }}
+                  style={{ padding: '1rem 1.15rem', borderRadius: '1.2rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}
+                >
+                  <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--wz-sage)' }}>
+                    ← Swipe left to tag someone · Swipe right to skip to Location →
+                  </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: 'var(--paper)', border: '1px solid var(--border)', borderRadius: '9999px', padding: '0.45rem 0.85rem' }}>
                     <Search size={16} color="var(--ink-soft)" />
                     <input

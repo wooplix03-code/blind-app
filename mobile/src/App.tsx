@@ -24,6 +24,13 @@ export function App() {
 
   // Persistent session: Verify in background without auto-logout on network/page refresh
   useEffect(() => {
+    // Wake up Render free-tier backend silently on app launch
+    const base = api.getServerUrl();
+    if (base.startsWith('http')) {
+      const healthUrl = base.replace(/\/api\/v1\/?$/i, '/up');
+      fetch(healthUrl).catch(() => {});
+    }
+
     const token = api.getToken();
     const savedUser = api.getUser();
 

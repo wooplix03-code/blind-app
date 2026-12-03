@@ -222,22 +222,50 @@ class AdminDashboardController extends Controller
         $this->ensureAuthenticated();
 
         if ($request->filled('openai_api_key')) {
-            AppSetting::set('openai_api_key', $request->openai_api_key, 'ai', 'OpenAI API Secret Key');
+            AppSetting::set('openai_api_key', trim($request->openai_api_key), 'ai', 'OpenAI API Secret Key');
         }
         if ($request->filled('google_maps_api_key')) {
-            AppSetting::set('google_maps_api_key', $request->google_maps_api_key, 'maps', 'Google Maps API Key');
+            AppSetting::set('google_maps_api_key', trim($request->google_maps_api_key), 'maps', 'Google Maps API Key');
         }
+        if ($request->filled('firebase_project_id')) {
+            AppSetting::set('firebase_project_id', trim($request->firebase_project_id), 'firebase', 'Firebase Project ID');
+        }
+        if ($request->filled('firebase_fcm_server_key')) {
+            AppSetting::set('firebase_fcm_server_key', trim($request->firebase_fcm_server_key), 'firebase', 'Firebase Cloud Messaging Server Key');
+        }
+
+        // Handle google-services.json file upload or pasted JSON
+        $googleServicesRaw = null;
+        if ($request->hasFile('google_services_file') && $request->file('google_services_file')->isValid()) {
+            $googleServicesRaw = file_get_contents($request->file('google_services_file')->getRealPath());
+        } elseif ($request->filled('firebase_google_services_json')) {
+            $googleServicesRaw = trim($request->firebase_google_services_json);
+        }
+
+        if (!empty($googleServicesRaw)) {
+            $decoded = json_decode($googleServicesRaw, true);
+            if (json_last_error() !== JSON_ERROR_NONE) {
+                return back()->withErrors(['firebase_google_services_json' => 'Invalid google-services.json format. Please provide valid JSON.']);
+            }
+            AppSetting::set('firebase_google_services_json', $googleServicesRaw, 'firebase', 'Firebase google-services.json');
+            $firebaseDir = storage_path('app/firebase');
+            if (!is_dir($firebaseDir)) {
+                @mkdir($firebaseDir, 0775, true);
+            }
+            @file_put_contents($firebaseDir . '/google-services.json', $googleServicesRaw);
+        }
+
         if ($request->filled('openweather_api_key')) {
-            AppSetting::set('openweather_api_key', $request->openweather_api_key, 'weather', 'OpenWeatherMap API Key');
+            AppSetting::set('openweather_api_key', trim($request->openweather_api_key), 'weather', 'OpenWeatherMap API Key');
         }
         if ($request->filled('twilio_sid')) {
-            AppSetting::set('twilio_sid', $request->twilio_sid, 'sms', 'Twilio Account SID');
+            AppSetting::set('twilio_sid', trim($request->twilio_sid), 'sms', 'Twilio Account SID');
         }
         if ($request->filled('twilio_auth_token')) {
-            AppSetting::set('twilio_auth_token', $request->twilio_auth_token, 'sms', 'Twilio Auth Token');
+            AppSetting::set('twilio_auth_token', trim($request->twilio_auth_token), 'sms', 'Twilio Auth Token');
         }
         if ($request->filled('app_name')) {
-            AppSetting::set('app_name', $request->app_name, 'general', 'Platform Name');
+            AppSetting::set('app_name', trim($request->app_name), 'general', 'Platform Name');
         }
 
         return back()->with('success', 'System settings saved successfully.');

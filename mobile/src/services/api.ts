@@ -7,12 +7,17 @@ function resolveApiBaseUrl(): string {
   if (typeof window !== 'undefined') {
     const savedOverride = localStorage.getItem('wezey_server_url')?.trim();
     if (savedOverride) {
-      return savedOverride.replace(/\/+$/, '');
+      const isStaleLocal = /^https?:\/\/(192\.168\.|127\.0\.0\.1|localhost|10\.0\.2\.2)/i.test(savedOverride);
+      if (isNativeCapacitor && isStaleLocal) {
+        localStorage.removeItem('wezey_server_url');
+      } else {
+        return savedOverride.replace(/\/+$/, '');
+      }
     }
   }
   return (
     import.meta.env.VITE_API_URL ||
-    (isNativeCapacitor ? 'http://192.168.1.9:8000/api/v1' : '/api/v1')
+    (isNativeCapacitor ? 'https://wezey-backend.onrender.com/api/v1' : '/api/v1')
   );
 }
 
@@ -125,30 +130,44 @@ class ApiService {
       headers['Content-Type'] = 'application/json';
     }
 
-    try {
-      const response = await fetch(`${apiBase}${endpoint}`, {
-        ...options,
-        headers,
-      });
+    const url = `${apiBase}${endpoint}`;
+    const maxAttempts = 2;
 
-      const data = await response.json();
-      if (!response.ok) {
-        const firstValidationError =
-          data?.errors && typeof data.errors === 'object'
-            ? Object.values(data.errors).flat()[0]
-            : null;
-        const err: any = new Error(
-          String(firstValidationError || data.message || `API Error: ${response.status}`)
-        );
-        err.status = response.status;
-        err.errors = data?.errors || null;
-        err.data = data;
-        throw err;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const response = await fetch(url, {
+          ...options,
+          headers,
+        });
+
+        const data = await response.json();
+        if (!response.ok) {
+          const firstValidationError =
+            data?.errors && typeof data.errors === 'object'
+              ? Object.values(data.errors).flat()[0]
+              : null;
+          const err: any = new Error(
+            String(firstValidationError || data.message || `API Error: ${response.status}`)
+          );
+          err.status = response.status;
+          err.errors = data?.errors || null;
+          err.data = data;
+          throw err;
+        }
+        return normalizeLocalMediaUrls(data);
+      } catch (error: any) {
+        const isNetworkError = error?.name === 'TypeError' || /failed to fetch|network/i.test(error?.message || '');
+        if (isNetworkError && attempt < maxAttempts) {
+          // Wait 2s and retry once (helps when Render free tier is waking up)
+          await new Promise((r) => setTimeout(r, 2000));
+          continue;
+        }
+        console.error(`API request failed [${endpoint}]:`, error);
+        if (isNetworkError) {
+          throw new Error(`Cannot reach server (${apiBase}). Please check your internet connection or wait a moment for the server to wake up.`);
+        }
+        throw error;
       }
-      return normalizeLocalMediaUrls(data);
-    } catch (error: any) {
-      console.error(`API request failed [${endpoint}]:`, error);
-      throw error;
     }
   }
 
@@ -373,6 +392,10 @@ class ApiService {
 
   public async getOpenAiStatus() {
     return this.request('/system/openai-status');
+  }
+
+  public async reverseGeocode(lat: number, lon: number) {
+    return this.request(`/location/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`);
   }
 
   public async saveOpenAiKey(apiKey: string) {

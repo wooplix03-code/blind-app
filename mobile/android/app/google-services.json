@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "692533516833",
+    "project_id": "wezey-app",
+    "storage_bucket": "wezey-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:692533516833:android:016d93b56b0cc8af93e160",
+        "android_client_info": {
+          "package_name": "com.wezey.accessibility"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDU-1FHHRaJtD5w6Bdo5N84-hJWLI1fknw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
