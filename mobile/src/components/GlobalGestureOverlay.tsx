@@ -316,7 +316,22 @@ export const GlobalGestureOverlay: React.FC<GlobalGestureOverlayProps> = ({
     if (currentPage === 'visualization' || currentPage === 'visual') {
       speechEngine.speak('Searching photo details...');
       try {
-        const res = await api.aiContextualAsk(cleanCommand, 'default-session');
+        let lat: number | undefined;
+        let lon: number | undefined;
+        if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+          await new Promise<void>((resolve) => {
+            navigator.geolocation.getCurrentPosition(
+              (pos) => {
+                lat = pos.coords.latitude;
+                lon = pos.coords.longitude;
+                resolve();
+              },
+              () => resolve(),
+              { timeout: 3000 }
+            );
+          });
+        }
+        const res = await api.aiContextualAsk(cleanCommand, 'default-session', lat, lon);
         speechEngine.speak(res.spoken_text || res.answer);
       } catch {
         speechEngine.speak(`Analyzing captured photo for: ${cleanCommand}`);

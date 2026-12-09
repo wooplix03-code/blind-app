@@ -12,6 +12,7 @@ import { VisualizationScreen } from './screens/VisualizationScreen';
 import { UserProfileScreen } from './screens/UserProfileScreen';
 import { speechEngine } from './services/speechEngine';
 import { api } from './services/api';
+import { analytics } from './services/analytics';
 
 export function App() {
   const [currentUser, setCurrentUser] = useState<any>(() => api.getUser());
@@ -22,13 +23,16 @@ export function App() {
   const [albumUserId, setAlbumUserId] = useState<number | undefined>(undefined);
   const [currentLanguage, setCurrentLanguage] = useState<string>('en');
 
+  useEffect(() => {
+    analytics.trackScreen(currentPage);
+  }, [currentPage]);
+
   // Persistent session: Verify in background without auto-logout on network/page refresh
   useEffect(() => {
     // Wake up Render free-tier backend silently on app launch
     const base = api.getServerUrl();
     if (base.startsWith('http')) {
-      const healthUrl = base.replace(/\/api\/v1\/?$/i, '/up');
-      fetch(healthUrl).catch(() => {});
+      fetch(`${base}/system/openai-status`).catch(() => {});
     }
 
     const token = api.getToken();
