@@ -256,6 +256,16 @@ export const GlobalGestureOverlay: React.FC<GlobalGestureOverlayProps> = ({
       navigate('welcome');
       setTimeout(() => { setVoiceStatus(null); setSpokenTranscript(''); }, 2000);
       return;
+    } else if (
+      lower.includes('change language') ||
+      lower.includes('change to malay') ||
+      lower.includes('change to english') ||
+      lower.includes('malay language') ||
+      lower.includes('bahasa melayu')
+    ) {
+      if (onLanguageToggle) onLanguageToggle();
+      setTimeout(() => { setVoiceStatus(null); setSpokenTranscript(''); }, 2000);
+      return;
     }
 
     // -------------------------------------------------------------

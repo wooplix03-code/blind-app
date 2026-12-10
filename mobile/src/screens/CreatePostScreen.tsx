@@ -659,11 +659,34 @@ export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentU
                   onClick={
                     step === 4
                       ? handleFinish
-                      : () => {
+                      : async () => {
                           const next = step + 1;
                           setStep(next);
-                          if (next === 3) speechEngine.speak(`Step 3: Location set to ${locationName || 'unspecified'}.`);
-                          if (next === 4) speechEngine.speak(`Step 4: Review caption: ${caption}`);
+                          if (next === 3) {
+                            speechEngine.speak(`Step 3, your current location is ${locationName || 'unspecified'}. Location completed.`);
+                          } else if (next === 4) {
+                            speechEngine.speak('Step 4: Generating short AI photo description...');
+                            try {
+                              if (capturedPhotoUrl) {
+                                const aiRes = await api.aiVisualize(capturedPhotoUrl);
+                                const rawDesc = (aiRes?.spoken_text || aiRes?.description || '').trim();
+                                if (rawDesc) {
+                                  const taggedNames = tagCandidates
+                                    .filter((p) => selectedTagIds.includes(p.id))
+                                    .map((p) => p.name);
+                                  const withWho = taggedNames.length > 0 ? ` with ${taggedNames.join(', ')}` : '';
+                                  const atWhere = locationName && locationName !== 'Detecting location...' ? ` at ${locationName}` : '';
+                                  const words = `${rawDesc}${withWho}${atWhere}`.split(/\s+/).slice(0, 20).join(' ');
+                                  setCaption(words);
+                                  speechEngine.speak(`Step 4: ${words}. Message completed. Tap Publish Post to share.`);
+                                  return;
+                                }
+                              }
+                            } catch {
+                              // fallback to existing caption
+                            }
+                            speechEngine.speak(`Step 4: Review caption: ${caption}. Message completed.`);
+                          }
                         }
                   }
                   className="wezey-primary-btn"

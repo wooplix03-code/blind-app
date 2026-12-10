@@ -24,3 +24,6 @@ mobile/android/capacitor-cordova-android-plugins/build/
 mobile/android/build/
 *.apk
 *.aab
+*.jks
+*.keystore
+
