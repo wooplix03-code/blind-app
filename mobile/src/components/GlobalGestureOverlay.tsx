@@ -90,11 +90,38 @@ export const GlobalGestureOverlay: React.FC<GlobalGestureOverlayProps> = ({
     };
   }, [onShakeOnce, onShakeTwice]);
 
-  // PC / Desktop Keyboard Navigation for Blind & Keyboard Users
+  // PC / Desktop Keyboard Navigation + Spacebar Hold-to-Speak for Blind Users
   React.useEffect(() => {
+    const startVoiceFromSpace = () => {
+      if (isHoldActive.current) return;
+      isHoldActive.current = true;
+      speechTranscriptRef.current = '';
+      setIsRecording(true);
+      setVoiceStatus('Listening... Speak now');
+      speechEngine.playCue('mic_start');
+      speechEngine.speak('How can I help?', () => {
+        speechEngine.startListening(
+          (transcript, isFinal) => {
+            speechTranscriptRef.current = transcript;
+            setSpokenTranscript(transcript);
+            if (isFinal) {
+              processGlobalVoiceCommand(transcript);
+            }
+          },
+          (err) => console.log('Voice capture error:', err)
+        );
+      });
+    };
+
     const handleKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        startVoiceFromSpace();
+        return;
+      }
 
       if (e.key === 'ArrowLeft' || (e.key === 'Escape' && currentPage !== 'menu' && currentPage !== 'welcome')) {
         e.preventDefault();
@@ -123,8 +150,28 @@ export const GlobalGestureOverlay: React.FC<GlobalGestureOverlayProps> = ({
       }
     };
 
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && isHoldActive.current) {
+        e.preventDefault();
+        setIsRecording(false);
+        speechEngine.stopListening();
+        speechEngine.playCue('mic_end');
+        isHoldActive.current = false;
+        const captured = speechTranscriptRef.current;
+        if (captured.trim()) {
+          processGlobalVoiceCommand(captured);
+        } else {
+          setVoiceStatus(null);
+        }
+      }
+    };
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+    };
   }, [currentPage, onSwipeLeft, onSwipeRight, onSwipeUp, onSwipeDown, onShakeOnce, onShakeTwice]);
 
   const MIN_SWIPE_DISTANCE = 45;
