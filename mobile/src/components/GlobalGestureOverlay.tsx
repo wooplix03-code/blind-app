@@ -90,6 +90,43 @@ export const GlobalGestureOverlay: React.FC<GlobalGestureOverlayProps> = ({
     };
   }, [onShakeOnce, onShakeTwice]);
 
+  // PC / Desktop Keyboard Navigation for Blind & Keyboard Users
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (e.key === 'ArrowLeft' || (e.key === 'Escape' && currentPage !== 'menu' && currentPage !== 'welcome')) {
+        e.preventDefault();
+        speechEngine.playCue('mic_end');
+        if (onSwipeLeft) onSwipeLeft();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        speechEngine.playCue('mic_start');
+        if (onSwipeRight) onSwipeRight();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        speechEngine.playCue('mic_start');
+        if (onSwipeUp) onSwipeUp();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        speechEngine.playCue('success');
+        if (onSwipeDown) onSwipeDown();
+      } else if (e.altKey && e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        speechEngine.playCue('success');
+        if (onShakeOnce) onShakeOnce();
+      } else if (e.altKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        speechEngine.playCue('success');
+        if (onShakeTwice) onShakeTwice();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [currentPage, onSwipeLeft, onSwipeRight, onSwipeUp, onSwipeDown, onShakeOnce, onShakeTwice]);
+
   const MIN_SWIPE_DISTANCE = 45;
   const HOLD_THRESHOLD_MS = 400;
 

@@ -24,3 +24,17 @@ services:
         value: database
       - key: APP_KEY
         generateValue: true
+
+  - type: web
+    name: wezey-web
+    runtime: static
+    rootDir: mobile
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_API_URL
+        value: https://wezey-backend.onrender.com/api/v1
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
