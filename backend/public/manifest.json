@@ -1,0 +1,18 @@
+{
+  "name": "Wezey — Voice-First Accessible Platform",
+  "short_name": "Wezey",
+  "description": "Voice-first AI accessibility, scene visualization, and social companion for blind and visually impaired users.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f5f1",
+  "theme_color": "#16324F",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

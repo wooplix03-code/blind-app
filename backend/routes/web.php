@@ -8,6 +8,11 @@ Route::get('/', function () {
     return redirect()->route('admin.dashboard');
 });
 
+// Serve User Web App (PC & Mobile Browser) at /app
+Route::get('/app/{any?}', function () {
+    return response()->file(public_path('user-app.html'));
+})->where('any', '.*')->name('user.app');
+
 Route::prefix('admin')->name('admin.')->group(function () {
     Route::get('/login', [AdminDashboardController::class, 'showLogin'])->name('login');
     Route::post('/login', [AdminDashboardController::class, 'login'])->name('login.submit');
