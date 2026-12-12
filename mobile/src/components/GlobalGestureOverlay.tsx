@@ -114,6 +114,7 @@ export const GlobalGestureOverlay: React.FC<GlobalGestureOverlayProps> = ({
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (!isAuthenticated || currentPage === 'welcome') return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
@@ -172,12 +173,13 @@ export const GlobalGestureOverlay: React.FC<GlobalGestureOverlayProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
-  }, [currentPage, onSwipeLeft, onSwipeRight, onSwipeUp, onSwipeDown, onShakeOnce, onShakeTwice]);
+  }, [isAuthenticated, currentPage, onSwipeLeft, onSwipeRight, onSwipeUp, onSwipeDown, onShakeOnce, onShakeTwice]);
 
   const MIN_SWIPE_DISTANCE = 45;
   const HOLD_THRESHOLD_MS = 400;
 
   const handleTouchStart = (e: React.TouchEvent | React.MouseEvent) => {
+    if (!isAuthenticated || currentPage === 'welcome') return;
     const target = e.target as HTMLElement;
     if (target.tagName === 'BUTTON' || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.closest('button')) {
       return;
@@ -214,6 +216,7 @@ export const GlobalGestureOverlay: React.FC<GlobalGestureOverlayProps> = ({
   };
 
   const handleTouchMove = (e: React.TouchEvent | React.MouseEvent) => {
+    if (!isAuthenticated || currentPage === 'welcome') return;
     if (!touchStartPos.current) return;
     const clientX = 'touches' in e ? e.touches[0].clientX : (e as React.MouseEvent).clientX;
     const clientY = 'touches' in e ? e.touches[0].clientY : (e as React.MouseEvent).clientY;
@@ -230,6 +233,7 @@ export const GlobalGestureOverlay: React.FC<GlobalGestureOverlayProps> = ({
   };
 
   const handleTouchEnd = (e: React.TouchEvent | React.MouseEvent) => {
+    if (!isAuthenticated || currentPage === 'welcome') return;
     if (holdTimer.current) {
       clearTimeout(holdTimer.current);
       holdTimer.current = null;

@@ -236,6 +236,7 @@ export const MainMenuScreen: React.FC<MainMenuProps> = ({ navigate, userName }) 
               { label: 'Ask →', page: 'ask-questions' },
               { label: '↑ Visualize', page: 'visualization' },
               { label: '↓ Language', page: 'language' },
+              { label: 'Sign Out', page: 'logout' },
             ].map((item) => (
               <button
                 key={item.label}

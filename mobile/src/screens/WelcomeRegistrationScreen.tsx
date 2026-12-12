@@ -10,7 +10,7 @@ interface WelcomeRegistrationProps {
 }
 
 export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ onSuccess }) => {
-  const [view, setView] = useState<'welcome' | 'registration' | 'login'>('registration');
+  const [view, setView] = useState<'welcome' | 'registration' | 'login'>('welcome');
   const [activeField, setActiveField] = useState<'name' | 'phone' | 'email' | 'face' | null>('name');
   const [awaitingConfirmField, setAwaitingConfirmField] = useState<'name' | 'phone' | 'email' | null>(null);
   const [holdCountdown, setHoldCountdown] = useState<number | null>(null);
@@ -67,6 +67,51 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
       .trim();
   };
 
+  // Convert spoken phone numbers ("plus nine one double eight seven oh...") into "+918870..."
+  const normalizeSpokenPhone = (raw: string): string => {
+    const wordMap: Record<string, string> = {
+      zero: '0', oh: '0', o: '0',
+      one: '1', two: '2', to: '2', too: '2',
+      three: '3', four: '4', for: '4',
+      five: '5', six: '6', seven: '7',
+      eight: '8', ate: '8', nine: '9',
+    };
+    const tokens = raw
+      .toLowerCase()
+      .replace(/\bplus\b/g, ' + ')
+      .replace(/[^\da-z+\s]/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+
+    let out = '';
+    let repeat = 1;
+    for (const tok of tokens) {
+      if (tok === 'double') { repeat = 2; continue; }
+      if (tok === 'triple') { repeat = 3; continue; }
+      if (tok === '+' && out.length === 0) {
+        out += '+';
+        repeat = 1;
+        continue;
+      }
+      if (wordMap[tok] !== undefined) {
+        out += wordMap[tok].repeat(repeat);
+        repeat = 1;
+        continue;
+      }
+      const digitsOnly = tok.replace(/[^\d+]/g, '');
+      if (digitsOnly) {
+        if (repeat > 1 && digitsOnly.length === 1) {
+          out += digitsOnly.repeat(repeat);
+        } else {
+          out += digitsOnly;
+        }
+        repeat = 1;
+      }
+    }
+    return out;
+  };
+
   // Live Camera State
   const [isCameraActive, setIsCameraActive] = useState<boolean>(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -109,14 +154,9 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
 
     if (view === 'welcome') {
       stopCamera();
-      // Broken into 2 parts with pause — more human, easier to follow
-      speechEngine.speak('Welcome to Wezey.', () => {
-        setTimeout(() => {
-          speechEngine.speak(
-            'This is an accessibility platform for blind users. Tap anywhere once to register, or double tap to log in. You can speak everything — no reading needed.'
-          );
-        }, 400);
-      });
+      speechEngine.speak(
+        'Welcome to Wezey. Tap anywhere once to Create Account, or double tap to Sign In.'
+      );
     } else if (view === 'registration') {
       // Immediately highlight Full Name field and speak exact welcome + hold instruction
       setFieldActive('name');
@@ -125,9 +165,7 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
       const welcomePrompt = 'Welcome to Wezey. To create an account, please hold on screen and tell us your name.';
       setStatusSpeech(welcomePrompt);
       setTimeout(() => nameInputRef.current?.focus(), 100);
-      speechEngine.ensureMicAccess().then(() => {
-        speechEngine.speak(welcomePrompt);
-      });
+      speechEngine.speak(welcomePrompt);
     } else if (view === 'login') {
       stopCamera();
       speechEngine.ensureMicAccess().then(() => {
@@ -371,7 +409,7 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
           setInterimText(text);
 
           if (field === 'name') updateName(text);
-          else if (field === 'phone') updatePhone(text.replace(/[^\d+]/g, ''));
+          else if (field === 'phone') updatePhone(normalizeSpokenPhone(text));
           else if (field === 'email') updateEmail(normalizeSpokenEmail(text));
 
           if (isFinal) {
@@ -409,7 +447,7 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
         startVoiceInput('phone');
       });
     } else if (field === 'phone') {
-      const cleanPhone = text.replace(/[^\d+]/g, '');
+      const cleanPhone = normalizeSpokenPhone(text);
       if (!cleanPhone || cleanPhone.replace(/[^\d]/g, '').length < 6) {
         speechEngine.speak('Please say or type a valid phone number with at least 6 digits.');
         return;
@@ -1040,7 +1078,7 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
       setStatusSpeech(confirmMsg);
       speechEngine.speak(confirmMsg);
     } else if (field === 'phone') {
-      const cleanPhone = captured.replace(/[^\d+]/g, '');
+      const cleanPhone = normalizeSpokenPhone(captured);
       if (!cleanPhone || cleanPhone.replace(/[^\d]/g, '').length < 6) {
         updatePhone('');
         speechEngine.playCue('alert');
@@ -1109,6 +1147,7 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
 
   // Full-screen Press & Hold (5s max auto-output) + Swipe Left/Right during Registration
   const handleRegHoldStart = (e: React.TouchEvent | React.MouseEvent) => {
+    e.stopPropagation();
     if ('touches' in e) {
       lastTouchTimeRef.current = Date.now();
     } else if (Date.now() - lastTouchTimeRef.current < 600) {
@@ -1132,6 +1171,7 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
     clearTimeout(regHoldTimerRef.current);
 
     regHoldTimerRef.current = setTimeout(async () => {
+      if (regHoldActiveRef.current) return;
       regHoldActiveRef.current = true;
       clearTimeout(silenceTimerRef.current);
       speechEngine.stopSpeaking();
@@ -1140,30 +1180,34 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
       setInterimText('');
       setHoldCountdown(5);
       speechEngine.playCue('mic_start');
+      try { navigator.vibrate?.(40); } catch {}
 
-      // 5-second countdown & hard 5-second limit (even if user is still holding)
+      // 5-second countdown with audio tick + haptic pulse so blind users feel/hear every second
       let secondsLeft = 5;
       clearInterval(holdCountdownIntervalRef.current);
       holdCountdownIntervalRef.current = setInterval(() => {
         secondsLeft -= 1;
-        if (secondsLeft > 0) setHoldCountdown(secondsLeft);
+        if (secondsLeft > 0) {
+          setHoldCountdown(secondsLeft);
+          speechEngine.playCue('tick');
+          try { navigator.vibrate?.(25); } catch {}
+        }
       }, 1000);
 
       clearTimeout(holdMaxTimerRef.current);
       holdMaxTimerRef.current = setTimeout(() => {
+        try { navigator.vibrate?.([60, 40, 60]); } catch {}
         finalizeHoldRecording();
       }, 5000);
 
       speechEngine.startListening(
-        (text, isFinal) => {
+        (text) => {
           regTranscriptRef.current = text;
           setInterimText(text);
           if (field === 'name') updateName(text);
-          else if (field === 'phone') updatePhone(text.replace(/[^\d+]/g, ''));
+          else if (field === 'phone') updatePhone(normalizeSpokenPhone(text));
           else if (field === 'email') updateEmail(normalizeSpokenEmail(text));
-          if (isFinal && regHoldActiveRef.current) {
-            finalizeHoldRecording();
-          }
+          // Do NOT cut off on isFinal while user is still holding — let them finish up to 5s or release
         },
         () => {
           // If recognition stops while still holding, keep ref intact until release or 5s timer
@@ -1173,6 +1217,7 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
   };
 
   const handleRegHoldEnd = (e: React.TouchEvent | React.MouseEvent) => {
+    e.stopPropagation();
     if ('changedTouches' in e) {
       lastTouchTimeRef.current = Date.now();
     } else if (Date.now() - lastTouchTimeRef.current < 600) {
@@ -1223,7 +1268,8 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
     >
       <TopNavBar
         title="Registration"
-        showBack={false}
+        showBack={true}
+        onBack={() => { stopCamera(); setView('welcome'); }}
       />
 
       <div style={{ flex: 1, padding: '1.5rem', overflowY: 'auto', maxWidth: '640px', width: '100%', margin: '0 auto' }}>

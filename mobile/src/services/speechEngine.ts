@@ -1,5 +1,8 @@
 // High-Fidelity Human-Like Speech & Audio Feedback Engine for WEZEY
-// Prioritizes natural, neural, human-sounding voices over robotic OS synthesizers
+// Uses native Android/iOS TextToSpeech via Capacitor when running as an app,
+// and natural neural Web SpeechSynthesis voices on desktop/mobile browsers.
+import { Capacitor } from '@capacitor/core';
+import { TextToSpeech } from '@capacitor-community/text-to-speech';
 
 class SpeechEngine {
   private synth: SpeechSynthesis | null = null;
@@ -10,8 +13,25 @@ class SpeechEngine {
   public isListening: boolean = false;
   private micPermissionGranted: boolean = false;
   private voicesReady: boolean = false;
+  private pendingGestureSpeech: { text: string; onEnd?: () => void; lang?: string } | null = null;
 
   constructor() {
+    if (typeof window !== 'undefined') {
+      const unlockOnGesture = () => {
+        if (this.audioCtx && this.audioCtx.state === 'suspended') {
+          this.audioCtx.resume().catch(() => {});
+        }
+        if (this.pendingGestureSpeech) {
+          const pending = this.pendingGestureSpeech;
+          this.pendingGestureSpeech = null;
+          this.speak(pending.text, pending.onEnd, pending.lang);
+        }
+        window.removeEventListener('touchstart', unlockOnGesture, true);
+        window.removeEventListener('pointerdown', unlockOnGesture, true);
+      };
+      window.addEventListener('touchstart', unlockOnGesture, { capture: true, passive: true });
+      window.addEventListener('pointerdown', unlockOnGesture, { capture: true, passive: true });
+    }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       this.synth = window.speechSynthesis;
       this.loadVoices();
@@ -48,36 +68,6 @@ class SpeechEngine {
       this.voices = v;
       this.voicesReady = true;
     }
-  }
-
-  /**
-   * Wait until voices are loaded (Windows lazy-load workaround).
-   * Resolves after voices appear or after 3s timeout.
-   */
-  private waitForVoices(): Promise<void> {
-    return new Promise((resolve) => {
-      if (this.voices.length > 0) {
-        resolve();
-        return;
-      }
-      let attempts = 0;
-      const poll = setInterval(() => {
-        if (this.synth) {
-          const v = this.synth.getVoices();
-          if (v.length > 0) {
-            this.voices = v;
-            clearInterval(poll);
-            resolve();
-            return;
-          }
-        }
-        attempts++;
-        if (attempts >= 30) { // 3 seconds max
-          clearInterval(poll);
-          resolve();
-        }
-      }, 100);
-    });
   }
 
   private initAudioContext(): void {
@@ -201,6 +191,42 @@ class SpeechEngine {
    * Uses warm human-sounding rate/pitch and auto-retries voice on Windows.
    */
   public speak(text: string, onEnd?: () => void, lang?: string): void {
+    const cleanText = text.replace(/[*#_`]/g, '').trim();
+    if (!cleanText) {
+      if (onEnd) onEnd();
+      return;
+    }
+
+    const chosenLang = lang || this.currentLanguage || 'en-US';
+
+    // Native Android / iOS TTS via @capacitor-community/text-to-speech
+    if (Capacitor.isNativePlatform()) {
+      TextToSpeech.stop()
+        .catch(() => {})
+        .finally(() => {
+          TextToSpeech.speak({
+            text: cleanText,
+            lang: chosenLang,
+            rate: 0.95,
+            pitch: 1.05,
+            volume: 1.0,
+            category: 'ambient',
+          })
+            .then(() => {
+              if (onEnd) setTimeout(onEnd, 150);
+            })
+            .catch((err) => {
+              console.warn('Native TTS error, falling back to Web Speech:', err);
+              this.speakWeb(cleanText, onEnd, chosenLang);
+            });
+        });
+      return;
+    }
+
+    this.speakWeb(cleanText, onEnd, chosenLang);
+  }
+
+  private speakWeb(cleanText: string, onEnd?: () => void, chosenLang?: string): void {
     if (!this.synth) {
       if (onEnd) onEnd();
       return;
@@ -208,18 +234,12 @@ class SpeechEngine {
 
     this.synth.cancel();
 
-    const cleanText = text.replace(/[*#_`]/g, '').trim();
-    if (!cleanText) {
-      if (onEnd) onEnd();
-      return;
-    }
-
     const doSpeak = () => {
       if (!this.synth) { if (onEnd) onEnd(); return; }
 
       const utterance = new SpeechSynthesisUtterance(cleanText);
-      const chosenLang = lang || this.currentLanguage;
-      utterance.lang = chosenLang;
+      const targetLang = chosenLang || this.currentLanguage;
+      utterance.lang = targetLang;
 
       // Human-warm cadence: slightly slower + slightly warmer pitch
       // 0.92 rate sounds natural & easy to follow for blind users
@@ -231,7 +251,7 @@ class SpeechEngine {
       if (this.voices.length === 0 && this.synth) {
         this.voices = this.synth.getVoices();
       }
-      const bestVoice = this.getBestHumanVoice(chosenLang);
+      const bestVoice = this.getBestHumanVoice(targetLang);
       if (bestVoice) {
         utterance.voice = bestVoice;
         // Log selected voice for debug
@@ -245,23 +265,27 @@ class SpeechEngine {
         }
       };
 
-      utterance.onerror = (e) => {
-        console.warn('Speech error:', e);
+      utterance.onerror = (e: any) => {
+        console.warn('Speech error:', e?.error || e);
+        if (e?.error === 'not-allowed' || e?.error === 'audio-busy') {
+          this.pendingGestureSpeech = { text: cleanText, onEnd, lang: targetLang };
+        }
         if (onEnd) onEnd();
       };
 
+      if (this.synth.paused) {
+        this.synth.resume();
+      }
       this.synth.speak(utterance);
     };
 
-    // If voices are not yet loaded, wait (Windows lazy-load fix)
-    if (this.voices.length === 0) {
-      this.waitForVoices().then(doSpeak);
-    } else {
-      doSpeak();
-    }
+    doSpeak();
   }
 
   public stopSpeaking(): void {
+    if (Capacitor.isNativePlatform()) {
+      TextToSpeech.stop().catch(() => {});
+    }
     if (this.synth) {
       this.synth.cancel();
     }
@@ -270,7 +294,7 @@ class SpeechEngine {
   /**
    * Play warm, pleasant acoustic earcon cues using Web Audio API
    */
-  public playCue(type: 'mic_start' | 'mic_end' | 'shutter' | 'success' | 'alert'): void {
+  public playCue(type: 'mic_start' | 'mic_end' | 'shutter' | 'success' | 'alert' | 'tick'): void {
     if (!this.audioCtx) this.initAudioContext();
     if (!this.audioCtx) return;
 
@@ -330,6 +354,14 @@ class SpeechEngine {
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
         osc.start(now);
         osc.stop(now + 0.18);
+      } else if (type === 'tick') {
+        // Gentle, subtle 1-second timer pulse for blind users
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(660, now);
+        gain.gain.setValueAtTime(0.07, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+        osc.start(now);
+        osc.stop(now + 0.055);
       }
     } catch (e) {
       console.warn('Audio cue error:', e);
@@ -364,22 +396,54 @@ class SpeechEngine {
       };
 
       this.recognition.onresult = (event: any) => {
-        let interimTranscript = '';
-        let finalTranscript = '';
+        const finalChunks: string[] = [];
+        const interimChunks: string[] = [];
 
-        for (let i = event.resultIndex; i < event.results.length; ++i) {
-          const transcript = event.results[i][0].transcript;
+        for (let i = 0; i < event.results.length; ++i) {
+          const raw = (event.results[i]?.[0]?.transcript || '').trim();
+          if (!raw) continue;
+
           if (event.results[i].isFinal) {
-            finalTranscript += transcript;
+            const prev = finalChunks[finalChunks.length - 1];
+            if (prev) {
+              const prevLower = prev.toLowerCase();
+              const rawLower = raw.toLowerCase();
+              // Android WebView quirk: same multi-char chunk emitted twice or cumulative prefix repeated
+              if (rawLower === prevLower && rawLower.length > 1) continue;
+              if (rawLower.startsWith(prevLower) && rawLower.length > prevLower.length) {
+                finalChunks[finalChunks.length - 1] = raw;
+                continue;
+              }
+              if (prevLower.startsWith(rawLower) && prevLower.length > rawLower.length) {
+                continue;
+              }
+            }
+            finalChunks.push(raw);
           } else {
-            interimTranscript += transcript;
+            const prevInterim = interimChunks[interimChunks.length - 1];
+            if (prevInterim && prevInterim.toLowerCase() === raw.toLowerCase()) continue;
+            interimChunks.push(raw);
           }
         }
 
-        const text = finalTranscript || interimTranscript;
-        const isFinal = Boolean(finalTranscript);
-        if (text) {
-          onResult(text, isFinal);
+        const finalTranscript = finalChunks.join(' ').trim();
+        let interimTranscript = interimChunks.join(' ').trim();
+
+        // Android WebView quirk: interim repeats what's already in finalTranscript
+        if (finalTranscript && interimTranscript) {
+          const fLower = finalTranscript.toLowerCase();
+          const iLower = interimTranscript.toLowerCase();
+          if (iLower === fLower || fLower.endsWith(iLower)) {
+            interimTranscript = '';
+          } else if (iLower.startsWith(fLower)) {
+            interimTranscript = interimTranscript.slice(finalTranscript.length).trim();
+          }
+        }
+
+        const combined = [finalTranscript, interimTranscript].filter(Boolean).join(' ').trim();
+        const isFinal = Boolean(finalTranscript) && !interimTranscript;
+        if (combined) {
+          onResult(combined, isFinal);
         }
       };
 
@@ -411,6 +475,9 @@ class SpeechEngine {
   public stopListening(): void {
     if (this.recognition) {
       try {
+        this.recognition.onresult = null;
+        this.recognition.onerror = null;
+        this.recognition.onend = null;
         this.recognition.stop();
       } catch (e) {
         // ignore
