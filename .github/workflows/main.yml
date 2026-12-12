@@ -15,7 +15,7 @@ jobs:
           npm run build
           npx cap sync ios
       - working-directory: mobile/ios/App
-        run: xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CONFIGURATION_BUILD_DIR="$PWD/build/Release-iphoneos" build
       - working-directory: mobile/ios/App/build/Release-iphoneos
         run: |
           mkdir -p Payload
