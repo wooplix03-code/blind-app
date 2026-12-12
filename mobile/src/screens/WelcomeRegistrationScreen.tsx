@@ -10,8 +10,10 @@ interface WelcomeRegistrationProps {
 }
 
 export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ onSuccess }) => {
-  const [view, setView] = useState<'welcome' | 'registration' | 'login'>('welcome');
-  const [activeField, setActiveField] = useState<'name' | 'phone' | 'email' | 'face' | null>(null);
+  const [view, setView] = useState<'welcome' | 'registration' | 'login'>('registration');
+  const [activeField, setActiveField] = useState<'name' | 'phone' | 'email' | 'face' | null>('name');
+  const [awaitingConfirmField, setAwaitingConfirmField] = useState<'name' | 'phone' | 'email' | null>(null);
+  const [holdCountdown, setHoldCountdown] = useState<number | null>(null);
 
   // Registration Form State
   const [name, setName] = useState('');
@@ -26,6 +28,17 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
   const emailRef = useRef('');
   const faceImageRef = useRef<string | null>(null);
   const isSubmittingRef = useRef(false);
+  const activeFieldRef = useRef<'name' | 'phone' | 'email' | 'face' | null>('name');
+  const awaitingConfirmRef = useRef<'name' | 'phone' | 'email' | null>(null);
+
+  const setFieldActive = (field: 'name' | 'phone' | 'email' | 'face' | null) => {
+    activeFieldRef.current = field;
+    setActiveField(field);
+  };
+  const setAwaitingConfirm = (field: 'name' | 'phone' | 'email' | null) => {
+    awaitingConfirmRef.current = field;
+    setAwaitingConfirmField(field);
+  };
 
   const updateName = (val: string) => {
     nameRef.current = val;
@@ -81,9 +94,15 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
   const lastTapRef = useRef<number>(0);
   const timeoutRef = useRef<any>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const phoneInputRef = useRef<HTMLInputElement | null>(null);
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
   const regHoldTimerRef = useRef<any>(null);
+  const holdMaxTimerRef = useRef<any>(null);
+  const holdCountdownIntervalRef = useRef<any>(null);
   const regHoldActiveRef = useRef<boolean>(false);
   const regTranscriptRef = useRef<string>('');
+  const gestureStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  const lastTouchTimeRef = useRef<number>(0);
 
   useEffect(() => {
     speechEngine.stopSpeaking();
@@ -99,17 +118,15 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
         }, 400);
       });
     } else if (view === 'registration') {
-      // Immediately highlight Full Name field and speak clear direction
-      setActiveField('name');
-      setStatusSpeech('Registration page. Please hold on screen and tell us your name.');
+      // Immediately highlight Full Name field and speak exact welcome + hold instruction
+      setFieldActive('name');
+      setAwaitingConfirm(null);
+      setHoldCountdown(null);
+      const welcomePrompt = 'Welcome to Wezey. To create an account, please hold on screen and tell us your name.';
+      setStatusSpeech(welcomePrompt);
       setTimeout(() => nameInputRef.current?.focus(), 100);
       speechEngine.ensureMicAccess().then(() => {
-        speechEngine.speak(
-          'Registration page. Please hold on screen and tell us your name.',
-          () => {
-            startVoiceInput('name');
-          }
-        );
+        speechEngine.speak(welcomePrompt);
       });
     } else if (view === 'login') {
       stopCamera();
@@ -124,6 +141,9 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
       speechEngine.stopListening();
       clearTimeout(timeoutRef.current);
       clearTimeout(silenceTimerRef.current);
+      clearTimeout(regHoldTimerRef.current);
+      clearTimeout(holdMaxTimerRef.current);
+      clearInterval(holdCountdownIntervalRef.current);
       stopCamera();
     };
   }, [view]);
@@ -967,12 +987,145 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
     );
   }
 
-  // Full-screen Press & Hold during Registration so blind users can hold anywhere to speak
+  const speakHoldPromptForField = (field: 'name' | 'phone' | 'email') => {
+    let prompt = 'Please hold on screen and tell us your name.';
+    if (field === 'phone') prompt = 'Please hold on screen and tell us your phone number.';
+    else if (field === 'email') prompt = 'Please hold on screen to tell us your email address. Optional.';
+    setStatusSpeech(prompt);
+    speechEngine.speak(prompt);
+  };
+
+  const focusFieldInput = (field: 'name' | 'phone' | 'email') => {
+    setTimeout(() => {
+      if (field === 'name') nameInputRef.current?.focus();
+      else if (field === 'phone') phoneInputRef.current?.focus();
+      else if (field === 'email') emailInputRef.current?.focus();
+    }, 80);
+  };
+
+  const finalizeHoldRecording = () => {
+    if (!regHoldActiveRef.current) return;
+    regHoldActiveRef.current = false;
+    clearTimeout(holdMaxTimerRef.current);
+    clearInterval(holdCountdownIntervalRef.current);
+    setHoldCountdown(null);
+
+    speechEngine.stopListening();
+    setIsListening(false);
+    setInterimText('');
+
+    const captured = regTranscriptRef.current.trim();
+    const rawField = activeFieldRef.current;
+    const field: 'name' | 'phone' | 'email' =
+      rawField === 'phone' || rawField === 'email' ? rawField : 'name';
+
+    if (!captured) {
+      speechEngine.playCue('alert');
+      const retryMsg =
+        field === 'name'
+          ? 'I did not hear your name. Please hold on screen and tell us your name.'
+          : field === 'phone'
+          ? 'I did not hear your phone number. Please hold on screen and tell us your phone number.'
+          : 'I did not hear your email address. Please hold on screen to tell us your email address, or swipe right to complete registration.';
+      setStatusSpeech(retryMsg);
+      speechEngine.speak(retryMsg);
+      return;
+    }
+
+    if (field === 'name') {
+      updateName(captured);
+      setAwaitingConfirm('name');
+      speechEngine.playCue('success');
+      const confirmMsg = `Your name is ${captured}. If correct, please swipe to your right. If not, please swipe to your left.`;
+      setStatusSpeech(confirmMsg);
+      speechEngine.speak(confirmMsg);
+    } else if (field === 'phone') {
+      const cleanPhone = captured.replace(/[^\d+]/g, '');
+      if (!cleanPhone || cleanPhone.replace(/[^\d]/g, '').length < 6) {
+        updatePhone('');
+        speechEngine.playCue('alert');
+        const retryPhone = 'That phone number was not clear. Please hold on screen and tell us your phone number.';
+        setStatusSpeech(retryPhone);
+        speechEngine.speak(retryPhone);
+        return;
+      }
+      updatePhone(cleanPhone);
+      setAwaitingConfirm('phone');
+      speechEngine.playCue('success');
+      const spokenDigits = cleanPhone.split('').join(' ');
+      const confirmMsg = `Your phone number is ${spokenDigits}. If correct, please swipe to your right. If not, please swipe to your left.`;
+      setStatusSpeech(confirmMsg);
+      speechEngine.speak(confirmMsg);
+    } else if (field === 'email') {
+      const cleanEmail = normalizeSpokenEmail(captured);
+      updateEmail(cleanEmail);
+      setAwaitingConfirm('email');
+      speechEngine.playCue('success');
+      const confirmMsg = `Your email address is ${cleanEmail}. If correct, please swipe to your right. If not, please swipe to your left.`;
+      setStatusSpeech(confirmMsg);
+      speechEngine.speak(confirmMsg);
+    }
+  };
+
+  const handleSwipeRight = () => {
+    speechEngine.stopSpeaking();
+    const confirming = awaitingConfirmRef.current;
+    const current = activeFieldRef.current;
+
+    if (confirming === 'name') {
+      setAwaitingConfirm(null);
+      setFieldActive('phone');
+      focusFieldInput('phone');
+      speechEngine.playCue('success');
+      speakHoldPromptForField('phone');
+    } else if (confirming === 'phone') {
+      setAwaitingConfirm(null);
+      setFieldActive('email');
+      focusFieldInput('email');
+      speechEngine.playCue('success');
+      speakHoldPromptForField('email');
+    } else if (confirming === 'email' || current === 'email') {
+      setAwaitingConfirm(null);
+      setFieldActive(null);
+      handleCompleteRegistration();
+    }
+  };
+
+  const handleSwipeLeft = () => {
+    speechEngine.stopSpeaking();
+    const confirming = awaitingConfirmRef.current;
+    if (!confirming) return;
+
+    setAwaitingConfirm(null);
+    if (confirming === 'name') updateName('');
+    else if (confirming === 'phone') updatePhone('');
+    else if (confirming === 'email') updateEmail('');
+
+    setFieldActive(confirming);
+    focusFieldInput(confirming);
+    speechEngine.playCue('mic_start');
+    speakHoldPromptForField(confirming);
+  };
+
+  // Full-screen Press & Hold (5s max auto-output) + Swipe Left/Right during Registration
   const handleRegHoldStart = (e: React.TouchEvent | React.MouseEvent) => {
+    if ('touches' in e) {
+      lastTouchTimeRef.current = Date.now();
+    } else if (Date.now() - lastTouchTimeRef.current < 600) {
+      return; // Ignore synthetic mouse event after touch
+    }
+
     const target = e.target as HTMLElement;
     if (target.tagName === 'BUTTON' || target.tagName === 'INPUT' || target.closest('button')) return;
-    const field = activeField || 'name';
+
+    const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
+    const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
+    gestureStartRef.current = { x: clientX, y: clientY, time: Date.now() };
+
+    const field = activeFieldRef.current || 'name';
     if (field === 'face' || isCameraActive) return;
+    // While awaiting swipe confirmation, don't start recording
+    if (awaitingConfirmRef.current) return;
 
     regHoldActiveRef.current = false;
     regTranscriptRef.current = '';
@@ -985,7 +1138,21 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
       await speechEngine.ensureMicAccess();
       setIsListening(true);
       setInterimText('');
+      setHoldCountdown(5);
       speechEngine.playCue('mic_start');
+
+      // 5-second countdown & hard 5-second limit (even if user is still holding)
+      let secondsLeft = 5;
+      clearInterval(holdCountdownIntervalRef.current);
+      holdCountdownIntervalRef.current = setInterval(() => {
+        secondsLeft -= 1;
+        if (secondsLeft > 0) setHoldCountdown(secondsLeft);
+      }, 1000);
+
+      clearTimeout(holdMaxTimerRef.current);
+      holdMaxTimerRef.current = setTimeout(() => {
+        finalizeHoldRecording();
+      }, 5000);
 
       speechEngine.startListening(
         (text, isFinal) => {
@@ -994,26 +1161,53 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
           if (field === 'name') updateName(text);
           else if (field === 'phone') updatePhone(text.replace(/[^\d+]/g, ''));
           else if (field === 'email') updateEmail(normalizeSpokenEmail(text));
-          if (isFinal) {
-            regHoldActiveRef.current = false;
-            handleFieldComplete(field, text);
+          if (isFinal && regHoldActiveRef.current) {
+            finalizeHoldRecording();
           }
         },
-        () => setIsListening(false)
+        () => {
+          // If recognition stops while still holding, keep ref intact until release or 5s timer
+        }
       );
-    }, 300);
+    }, 200);
   };
 
-  const handleRegHoldEnd = () => {
+  const handleRegHoldEnd = (e: React.TouchEvent | React.MouseEvent) => {
+    if ('changedTouches' in e) {
+      lastTouchTimeRef.current = Date.now();
+    } else if (Date.now() - lastTouchTimeRef.current < 600) {
+      return;
+    }
+
     clearTimeout(regHoldTimerRef.current);
-    if (!regHoldActiveRef.current) return;
-    regHoldActiveRef.current = false;
-    speechEngine.stopListening();
-    setIsListening(false);
-    const captured = regTranscriptRef.current.trim();
-    const field = activeField || 'name';
-    if (captured && field !== 'face') {
-      handleFieldComplete(field, captured);
+
+    if (gestureStartRef.current) {
+      const clientX = 'changedTouches' in e ? e.changedTouches[0].clientX : e.clientX;
+      const clientY = 'changedTouches' in e ? e.changedTouches[0].clientY : e.clientY;
+      const deltaX = clientX - gestureStartRef.current.x;
+      const deltaY = clientY - gestureStartRef.current.y;
+      gestureStartRef.current = null;
+
+      if (Math.abs(deltaX) > 50 && Math.abs(deltaX) > Math.abs(deltaY)) {
+        if (regHoldActiveRef.current) {
+          regHoldActiveRef.current = false;
+          clearTimeout(holdMaxTimerRef.current);
+          clearInterval(holdCountdownIntervalRef.current);
+          setHoldCountdown(null);
+          speechEngine.stopListening();
+          setIsListening(false);
+        }
+        if (deltaX > 0) {
+          handleSwipeRight();
+        } else {
+          handleSwipeLeft();
+        }
+        return;
+      }
+    }
+
+    if (regHoldActiveRef.current) {
+      finalizeHoldRecording();
     }
   };
 
@@ -1029,8 +1223,7 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
     >
       <TopNavBar
         title="Registration"
-        showBack={true}
-        onBack={() => { stopCamera(); setView('welcome'); }}
+        showBack={false}
       />
 
       <div style={{ flex: 1, padding: '1.5rem', overflowY: 'auto', maxWidth: '640px', width: '100%', margin: '0 auto' }}>
@@ -1050,7 +1243,7 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
             backgroundColor: isListening ? 'var(--wz-terracotta-bg)' : 'var(--card)',
             borderRadius: '1.15rem',
             border: isListening ? '2px solid #B45309' : '1.5px solid var(--border)',
-            marginBottom: '1.25rem',
+            marginBottom: awaitingConfirmField ? '0.85rem' : '1.25rem',
             display: 'flex',
             alignItems: 'center',
             gap: '1rem',
@@ -1068,19 +1261,82 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
               alignItems: 'center',
               justifyContent: 'center',
               flexShrink: 0,
+              fontWeight: 800,
+              fontSize: '1.05rem',
             }}
           >
-            <Mic size={22} />
+            {isListening && holdCountdown !== null ? `${holdCountdown}s` : <Mic size={22} />}
           </div>
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: '0.74rem', fontWeight: 700, color: isListening ? 'var(--wz-terracotta)' : 'var(--ink-soft)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-              {isListening ? 'Microphone active — speak now' : 'Tap to speak'}
+              {isListening
+                ? holdCountdown !== null
+                  ? `Recording (${holdCountdown}s max) — speak now`
+                  : 'Microphone active — speak now'
+                : awaitingConfirmField
+                ? 'Swipe Right to confirm • Swipe Left to re-enter'
+                : 'Hold anywhere on screen to speak (5s max)'}
             </div>
             <div style={{ fontSize: '1.08rem', fontWeight: 700, color: 'var(--ink)' }}>
-              {interimText || (isListening ? 'Listening to your voice...' : 'Tap to activate microphone')}
+              {interimText || (isListening ? 'Listening to your voice...' : 'Press & hold anywhere on screen')}
             </div>
           </div>
         </div>
+
+        {/* Swipe Confirmation Banner */}
+        {awaitingConfirmField && (
+          <div
+            style={{
+              padding: '0.9rem 1rem',
+              borderRadius: '1.1rem',
+              backgroundColor: 'var(--accent-soft)',
+              border: '2px solid var(--accent)',
+              marginBottom: '1.25rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.75rem',
+              flexWrap: 'wrap',
+            }}
+          >
+            <button
+              type="button"
+              onClick={handleSwipeLeft}
+              style={{
+                flex: 1,
+                minWidth: '120px',
+                padding: '0.6rem 0.9rem',
+                borderRadius: '9999px',
+                border: '1.5px solid #dc2626',
+                backgroundColor: '#fef2f2',
+                color: '#b91c1c',
+                fontWeight: 700,
+                fontSize: '0.88rem',
+                cursor: 'pointer',
+              }}
+            >
+              ← Swipe Left (Retry)
+            </button>
+            <button
+              type="button"
+              onClick={handleSwipeRight}
+              style={{
+                flex: 1,
+                minWidth: '120px',
+                padding: '0.6rem 0.9rem',
+                borderRadius: '9999px',
+                border: 'none',
+                backgroundColor: 'var(--accent)',
+                color: '#ffffff',
+                fontWeight: 700,
+                fontSize: '0.88rem',
+                cursor: 'pointer',
+              }}
+            >
+              {awaitingConfirmField === 'email' ? 'Swipe Right (Complete) →' : 'Swipe Right (Next) →'}
+            </button>
+          </div>
+        )}
 
         {/* Real Live Camera Modal / Viewport for Face Recognition */}
         {isCameraActive && (
@@ -1275,6 +1531,7 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', flex: 1 }}>
               <Phone size={24} color="var(--ink-soft)" strokeWidth={2.1} />
               <input
+                ref={phoneInputRef}
                 type="tel"
                 aria-label="Phone Number"
                 value={phone}
@@ -1337,6 +1594,7 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', flex: 1 }}>
               <Mail size={24} color="var(--ink-soft)" strokeWidth={2.1} />
               <input
+                ref={emailInputRef}
                 type="email"
                 aria-label="Email Address"
                 value={email}
@@ -1483,13 +1741,28 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
         )}
       </div>
 
-      <div style={{ padding: '1.25rem 1.5rem', backgroundColor: 'var(--card)', borderTop: '1.5px solid var(--border)' }}>
+      <div style={{ padding: '1.1rem 1.5rem', backgroundColor: 'var(--card)', borderTop: '1.5px solid var(--border)', display: 'flex', flexDirection: 'column', gap: '0.6rem', alignItems: 'center' }}>
         <button
           onClick={handleCompleteRegistration}
           className="wezey-primary-btn"
           style={{ width: '100%', maxWidth: '640px', margin: '0 auto' }}
         >
           Complete Registration
+        </button>
+        <button
+          type="button"
+          onClick={() => { stopCamera(); setErrorMessage(null); setView('login'); }}
+          style={{
+            background: 'transparent',
+            border: 'none',
+            color: 'var(--accent)',
+            fontSize: '0.9rem',
+            fontWeight: 700,
+            cursor: 'pointer',
+            padding: '0.25rem 0.5rem',
+          }}
+        >
+          Already have an account? Sign In
         </button>
       </div>
     </div>
