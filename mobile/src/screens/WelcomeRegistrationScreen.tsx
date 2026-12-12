@@ -80,6 +80,10 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
 
   const lastTapRef = useRef<number>(0);
   const timeoutRef = useRef<any>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const regHoldTimerRef = useRef<any>(null);
+  const regHoldActiveRef = useRef<boolean>(false);
+  const regTranscriptRef = useRef<string>('');
 
   useEffect(() => {
     speechEngine.stopSpeaking();
@@ -95,9 +99,13 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
         }, 400);
       });
     } else if (view === 'registration') {
+      // Immediately highlight Full Name field and speak clear direction
+      setActiveField('name');
+      setStatusSpeech('Registration page. Please hold on screen and tell us your name.');
+      setTimeout(() => nameInputRef.current?.focus(), 100);
       speechEngine.ensureMicAccess().then(() => {
         speechEngine.speak(
-          'Registration. I will guide you through 4 simple steps. Just speak your answer after each question. Step 1: What is your full name?',
+          'Registration page. Please hold on screen and tell us your name.',
           () => {
             startVoiceInput('name');
           }
@@ -295,9 +303,9 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
     setAlreadyRegisteredPhone(null);
 
     let prompt = '';
-    if (field === 'name') prompt = 'Please tell us your full name.';
-    else if (field === 'phone') prompt = 'Please tell us your phone number.';
-    else if (field === 'email') prompt = 'Please tell us your email address.';
+    if (field === 'name') prompt = 'Please hold on screen and tell us your name.';
+    else if (field === 'phone') prompt = 'Please hold on screen and tell us your phone number.';
+    else if (field === 'email') prompt = 'Please hold on screen and tell us your email address.';
 
     setStatusSpeech(prompt);
 
@@ -959,9 +967,66 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
     );
   }
 
+  // Full-screen Press & Hold during Registration so blind users can hold anywhere to speak
+  const handleRegHoldStart = (e: React.TouchEvent | React.MouseEvent) => {
+    const target = e.target as HTMLElement;
+    if (target.tagName === 'BUTTON' || target.tagName === 'INPUT' || target.closest('button')) return;
+    const field = activeField || 'name';
+    if (field === 'face' || isCameraActive) return;
+
+    regHoldActiveRef.current = false;
+    regTranscriptRef.current = '';
+    clearTimeout(regHoldTimerRef.current);
+
+    regHoldTimerRef.current = setTimeout(async () => {
+      regHoldActiveRef.current = true;
+      clearTimeout(silenceTimerRef.current);
+      speechEngine.stopSpeaking();
+      await speechEngine.ensureMicAccess();
+      setIsListening(true);
+      setInterimText('');
+      speechEngine.playCue('mic_start');
+
+      speechEngine.startListening(
+        (text, isFinal) => {
+          regTranscriptRef.current = text;
+          setInterimText(text);
+          if (field === 'name') updateName(text);
+          else if (field === 'phone') updatePhone(text.replace(/[^\d+]/g, ''));
+          else if (field === 'email') updateEmail(normalizeSpokenEmail(text));
+          if (isFinal) {
+            regHoldActiveRef.current = false;
+            handleFieldComplete(field, text);
+          }
+        },
+        () => setIsListening(false)
+      );
+    }, 300);
+  };
+
+  const handleRegHoldEnd = () => {
+    clearTimeout(regHoldTimerRef.current);
+    if (!regHoldActiveRef.current) return;
+    regHoldActiveRef.current = false;
+    speechEngine.stopListening();
+    setIsListening(false);
+    const captured = regTranscriptRef.current.trim();
+    const field = activeField || 'name';
+    if (captured && field !== 'face') {
+      handleFieldComplete(field, captured);
+    }
+  };
+
   // ---------------- SCREEN 2: REGISTRATION SCREEN (WITH REAL CAMERA & LIVE MIC) ----------------
   return (
-    <div className="screen-content-responsive" style={{ backgroundColor: 'var(--paper)' }}>
+    <div
+      className="screen-content-responsive"
+      style={{ backgroundColor: 'var(--paper)' }}
+      onTouchStart={handleRegHoldStart}
+      onTouchEnd={handleRegHoldEnd}
+      onMouseDown={handleRegHoldStart}
+      onMouseUp={handleRegHoldEnd}
+    >
       <TopNavBar
         title="Registration"
         showBack={true}
@@ -1147,6 +1212,7 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', flex: 1 }}>
               <User size={24} color="var(--ink-soft)" strokeWidth={2.1} />
               <input
+                ref={nameInputRef}
                 type="text"
                 aria-label="Full Name"
                 value={name}
