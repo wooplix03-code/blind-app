@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { speechEngine } from '../services/speechEngine';
 import { api } from '../services/api';
 import { TopNavBar } from '../components/TopNavBar';
-import { User, Phone, Mail, Camera, CheckCircle2, Volume2, LogIn, Mic } from 'lucide-react';
+import { User, Phone, Mail, Camera, CheckCircle2, Volume2, LogIn, Mic, Fingerprint } from 'lucide-react';
+import { biometricAuth } from '../services/biometricAuth';
 
 interface WelcomeRegistrationProps {
   onSuccess: (user: any, token?: string) => void;
@@ -1012,7 +1013,7 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
           )}
         </div>
 
-        <div style={{ padding: '1.25rem 1.75rem', backgroundColor: 'var(--card)', borderTop: '1.5px solid var(--border)' }}>
+        <div style={{ padding: '1.25rem 1.75rem', backgroundColor: 'var(--card)', borderTop: '1.5px solid var(--border)', display: 'flex', flexDirection: 'column', gap: '0.65rem', alignItems: 'center' }}>
           <button
             onClick={() => handleLoginPhoneComplete(loginPhone)}
             className="wezey-primary-btn"
@@ -1020,6 +1021,30 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
           >
             Continue
           </button>
+          {biometricAuth.isEnabled() && biometricAuth.getSavedCredential() && (
+            <button
+              type="button"
+              onClick={async () => {
+                const saved = biometricAuth.getSavedCredential();
+                if (!saved) return;
+                speechEngine.speak('Place your finger on the sensor to sign in.');
+                const res = await biometricAuth.authenticate('Sign in to Wezey');
+                if (res.success) {
+                  speechEngine.playCue('success');
+                  onSuccess(saved.user, saved.token);
+                } else {
+                  setErrorMessage(res.error || 'Fingerprint sign-in failed.');
+                  speechEngine.playCue('alert');
+                  speechEngine.speak(res.error || 'Fingerprint sign-in failed.');
+                }
+              }}
+              className="wezey-secondary-btn"
+              style={{ width: '100%', maxWidth: '580px', margin: '0 auto' }}
+            >
+              <Fingerprint size={19} />
+              Sign In with Fingerprint
+            </button>
+          )}
         </div>
       </div>
     );

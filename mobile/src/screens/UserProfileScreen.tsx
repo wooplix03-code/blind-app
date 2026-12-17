@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { speechEngine } from '../services/speechEngine';
 import { api } from '../services/api';
 import { TopNavBar } from '../components/TopNavBar';
-import { User, Users, Phone, Mail, LogOut, Globe } from 'lucide-react';
+import { User, Users, Phone, Mail, LogOut, Globe, Fingerprint } from 'lucide-react';
+import { biometricAuth } from '../services/biometricAuth';
 
 interface ProfileProps {
   navigate: (page: string) => void;
@@ -12,8 +13,14 @@ interface ProfileProps {
 
 export const UserProfileScreen: React.FC<ProfileProps> = ({ navigate, currentUser, setCurrentUser }) => {
   const [profileData, setProfileData] = useState<any>(currentUser || {});
+  const [biometricEnabled, setBiometricEnabled] = useState<boolean>(() => biometricAuth.isEnabled());
+  const [biometricLabel, setBiometricLabel] = useState<string>('Fingerprint');
+  const [biometricStatus, setBiometricStatus] = useState<string | null>(null);
 
   useEffect(() => {
+    biometricAuth.checkAvailability().then((info) => {
+      setBiometricLabel(info.label);
+    });
     api.getProfile()
       .then((res) => {
         if (res.user || res.id) {
@@ -34,6 +41,47 @@ export const UserProfileScreen: React.FC<ProfileProps> = ({ navigate, currentUse
     speechEngine.speak('Logging out...', () => {
       navigate('logout');
     });
+  };
+
+  const handleToggleBiometric = async () => {
+    setBiometricStatus(null);
+    const avail = await biometricAuth.checkAvailability();
+    if (!avail.isAvailable) {
+      const msg = avail.reason || `${biometricLabel} is not available on this device.`;
+      setBiometricStatus(msg);
+      speechEngine.playCue('alert');
+      speechEngine.speak(msg);
+      return;
+    }
+
+    if (biometricEnabled) {
+      biometricAuth.setEnabled(false);
+      setBiometricEnabled(false);
+      const msg = `${biometricLabel} unlock disabled.`;
+      setBiometricStatus(msg);
+      speechEngine.playCue('success');
+      speechEngine.speak(msg);
+      return;
+    }
+
+    speechEngine.speak(`Place your finger on the sensor to enable ${biometricLabel} unlock.`);
+    const res = await biometricAuth.authenticate(`Enable ${biometricLabel} unlock for Wezey`);
+    if (res.success) {
+      biometricAuth.setEnabled(true, {
+        token: api.getToken() || '',
+        user: profileData,
+      });
+      setBiometricEnabled(true);
+      const msg = `${biometricLabel} unlock enabled.`;
+      setBiometricStatus(msg);
+      speechEngine.playCue('success');
+      speechEngine.speak(msg);
+    } else {
+      const msg = res.error || `${biometricLabel} verification failed.`;
+      setBiometricStatus(msg);
+      speechEngine.playCue('alert');
+      speechEngine.speak(msg);
+    }
   };
 
   return (
@@ -162,8 +210,30 @@ export const UserProfileScreen: React.FC<ProfileProps> = ({ navigate, currentUse
           </div>
         </div>
 
-        {/* Friends, Language & Logout Buttons */}
+        {/* Friends, Biometric, Language & Logout Buttons */}
         <div style={{ marginTop: '2rem', display: 'flex', flexDirection: 'column', gap: '0.85rem', width: '100%', maxWidth: '640px' }}>
+          <button
+            type="button"
+            onClick={handleToggleBiometric}
+            className="wezey-secondary-btn"
+            style={{
+              width: '100%',
+              padding: '0.95rem',
+              borderColor: biometricEnabled ? '#16a34a' : undefined,
+              color: biometricEnabled ? '#15803d' : undefined,
+              backgroundColor: biometricEnabled ? '#f0fdf4' : undefined,
+            }}
+          >
+            <Fingerprint size={19} />
+            {biometricEnabled ? `${biometricLabel} Unlock: ON (Tap to Disable)` : `Enable ${biometricLabel} Unlock`}
+          </button>
+
+          {biometricStatus && (
+            <div style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--ink-soft)', textAlign: 'center' }}>
+              {biometricStatus}
+            </div>
+          )}
+
           <button
             onClick={() => navigate('friends')}
             className="wezey-secondary-btn"

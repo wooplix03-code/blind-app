@@ -13,10 +13,17 @@ import { UserProfileScreen } from './screens/UserProfileScreen';
 import { speechEngine } from './services/speechEngine';
 import { api } from './services/api';
 import { analytics } from './services/analytics';
+import { biometricAuth } from './services/biometricAuth';
+import { Fingerprint } from 'lucide-react';
 
 export function App() {
   const [currentUser, setCurrentUser] = useState<any>(() => api.getUser());
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => !!(api.getToken() || api.getUser()));
+  const [biometricLocked, setBiometricLocked] = useState<boolean>(() => {
+    const hasSession = !!(api.getToken() || api.getUser());
+    return hasSession && biometricAuth.isEnabled();
+  });
+  const [biometricError, setBiometricError] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState<string>(() => {
     return (api.getToken() || api.getUser()) ? 'menu' : 'welcome';
   });
@@ -75,9 +82,31 @@ export function App() {
     }
   }, []);
 
+  const triggerBiometricUnlock = async () => {
+    setBiometricError(null);
+    speechEngine.speak('Wezey is locked. Place your finger on the sensor to unlock.');
+    const res = await biometricAuth.authenticate('Unlock Wezey');
+    if (res.success) {
+      speechEngine.playCue('success');
+      setBiometricLocked(false);
+      speechEngine.speak(`Unlocked. Welcome back, ${currentUser?.name || ''}.`);
+    } else {
+      setBiometricError(res.error || 'Fingerprint verification failed. Tap to try again.');
+      speechEngine.playCue('alert');
+      speechEngine.speak('Fingerprint not recognized. Tap Unlock with Fingerprint to try again.');
+    }
+  };
+
+  useEffect(() => {
+    if (biometricLocked && isAuthenticated) {
+      triggerBiometricUnlock();
+    }
+  }, [biometricLocked, isAuthenticated]);
+
   const handleLogout = async () => {
     await api.logout();
     setIsAuthenticated(false);
+    setBiometricLocked(false);
     setCurrentUser(null);
     setCurrentPage('welcome');
     speechEngine.speak('You have been logged out. Welcome to Wezey.');
@@ -210,6 +239,69 @@ export function App() {
     speechEngine.speak('Opening Profile.');
     setCurrentPage('profile');
   };
+
+  if (isAuthenticated && biometricLocked) {
+    return (
+      <div
+        className="screen-content-responsive"
+        style={{
+          backgroundColor: 'var(--paper)',
+          minHeight: '100vh',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '2rem 1.5rem',
+          textAlign: 'center',
+          gap: '1.25rem',
+        }}
+      >
+        <div
+          style={{
+            width: 92,
+            height: 92,
+            borderRadius: '28px',
+            backgroundColor: 'var(--accent-soft)',
+            color: 'var(--accent)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            border: '2px solid var(--accent)',
+          }}
+        >
+          <Fingerprint size={46} />
+        </div>
+        <h1 style={{ fontFamily: "'Newsreader', Georgia, serif", fontSize: '1.75rem', fontWeight: 700, color: 'var(--ink)' }}>
+          Wezey Locked
+        </h1>
+        <p style={{ fontSize: '0.98rem', color: 'var(--ink-soft)', maxWidth: '340px' }}>
+          Place your finger on the sensor to unlock your account.
+        </p>
+        {biometricError && (
+          <p role="alert" style={{ fontSize: '0.9rem', fontWeight: 600, color: '#BE123C' }}>
+            {biometricError}
+          </p>
+        )}
+        <button
+          type="button"
+          onClick={triggerBiometricUnlock}
+          className="wezey-primary-btn"
+          style={{ width: '100%', maxWidth: '340px' }}
+        >
+          <Fingerprint size={20} />
+          Unlock with Fingerprint
+        </button>
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="wezey-secondary-btn"
+          style={{ width: '100%', maxWidth: '340px' }}
+        >
+          Sign Out
+        </button>
+      </div>
+    );
+  }
 
   return (
     <GlobalGestureOverlay
