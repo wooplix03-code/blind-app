@@ -13,7 +13,7 @@ interface WelcomeRegistrationProps {
 
 export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ onSuccess }) => {
   const [view, setView] = useState<'welcome' | 'registration' | 'login'>('welcome');
-  const [activeField, setActiveField] = useState<'name' | 'phone' | 'email' | 'face' | null>('name');
+  const [activeField, setActiveField] = useState<'name' | 'phone' | 'email' | 'auth_choice' | 'voice_enroll' | 'face' | null>('name');
   const [awaitingConfirmField, setAwaitingConfirmField] = useState<'name' | 'phone' | 'email' | null>(null);
   const [holdCountdown, setHoldCountdown] = useState<number | null>(null);
 
@@ -21,6 +21,8 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [preferredAuthMethod, setPreferredAuthMethod] = useState<'voice' | 'face' | 'pending'>('voice');
+  const [voiceEnrolled, setVoiceEnrolled] = useState(false);
   const [faceEnrolled, setFaceEnrolled] = useState(false);
   const [capturedFaceImage, setCapturedFaceImage] = useState<string | null>(null);
 
@@ -29,17 +31,24 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
   const phoneRef = useRef('');
   const emailRef = useRef('');
   const faceImageRef = useRef<string | null>(null);
+  const voiceSampleRef = useRef<string>('');
+  const preferredAuthRef = useRef<'voice' | 'face' | 'pending'>('voice');
+  const authChoiceRetriesRef = useRef<number>(0);
   const isSubmittingRef = useRef(false);
-  const activeFieldRef = useRef<'name' | 'phone' | 'email' | 'face' | null>('name');
+  const activeFieldRef = useRef<'name' | 'phone' | 'email' | 'auth_choice' | 'voice_enroll' | 'face' | null>('name');
   const awaitingConfirmRef = useRef<'name' | 'phone' | 'email' | null>(null);
 
-  const setFieldActive = (field: 'name' | 'phone' | 'email' | 'face' | null) => {
+  const setFieldActive = (field: 'name' | 'phone' | 'email' | 'auth_choice' | 'voice_enroll' | 'face' | null) => {
     activeFieldRef.current = field;
     setActiveField(field);
   };
   const setAwaitingConfirm = (field: 'name' | 'phone' | 'email' | null) => {
     awaitingConfirmRef.current = field;
     setAwaitingConfirmField(field);
+  };
+  const updatePreferredAuth = (method: 'voice' | 'face' | 'pending') => {
+    preferredAuthRef.current = method;
+    setPreferredAuthMethod(method);
   };
 
   const updateName = (val: string) => {
@@ -123,10 +132,15 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
   const silenceTimerRef = useRef<any>(null);
   const silenceRetryRef = useRef<number>(0);
 
-  // Login Form State
+  // Login Form State (Voice Biometric & Face Verification — No OTP)
   const [loginPhone, setLoginPhone] = useState('');
-  const [loginOtp, setLoginOtp] = useState('');
-  const [awaitingOtp, setAwaitingOtp] = useState(false);
+  const [loginAuthStep, setLoginAuthStep] = useState<'phone' | 'voice_challenge' | 'face_verify'>('phone');
+  const [loginChallengePhrase, setLoginChallengePhrase] = useState('');
+  const [loginSpokenPhrase, setLoginSpokenPhrase] = useState('');
+  const loginChallengeRef = useRef('');
+  const loginPhoneRef = useRef('');
+  const loginVideoRef = useRef<HTMLVideoElement | null>(null);
+  const loginStreamRef = useRef<MediaStream | null>(null);
 
   // Voice Interaction State
   const [isListening, setIsListening] = useState(false);
@@ -519,16 +533,18 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
     speechEngine.speak(`Creating account for ${regName}. Please wait...`);
 
     try {
+      const chosenMethod = preferredAuthRef.current;
       const res = await api.voiceRegister({
         name: regName,
         phone_number: regPhone,
         email: regEmail || undefined,
-        face_data: regFace || 'enrolled_biometric_sample',
-        otp_code: '123456',
+        face_data: regFace || undefined,
+        auth_method: chosenMethod,
+        voice_phrase: voiceSampleRef.current || undefined,
       });
 
       speechEngine.speak(`Registration complete! Welcome to Wezey, ${res.user?.name || regName}. Opening your main menu now.`);
-      analytics.trackEvent('registration_complete', { method: 'voice' });
+      analytics.trackEvent('registration_complete', { method: chosenMethod });
       onSuccess(res.user, res.token);
     } catch (err: any) {
       console.error('Registration error:', err);
@@ -555,7 +571,15 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
     }
   };
 
-  const startLoginVoiceInput = async () => {
+  const stopLoginCamera = () => {
+    if (loginStreamRef.current) {
+      loginStreamRef.current.getTracks().forEach((t) => t.stop());
+      loginStreamRef.current = null;
+    }
+  };
+
+  const startLoginVoiceInput = async (stepOverride?: 'phone' | 'voice_challenge') => {
+    const activeStep = stepOverride || loginAuthStep;
     speechEngine.stopSpeaking();
     setErrorMessage(null);
     await speechEngine.ensureMicAccess();
@@ -565,17 +589,17 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
     speechEngine.startListening(
       (text, isFinal) => {
         setInterimText(text);
-        if (!awaitingOtp) {
-          const digits = text.replace(/[^\d+]/g, '');
+        if (activeStep === 'phone') {
+          const digits = normalizeSpokenPhone(text);
           setLoginPhone(digits);
+          loginPhoneRef.current = digits;
           if (isFinal) {
             handleLoginPhoneComplete(digits);
           }
-        } else {
-          const otp = text.replace(/[^\d]/g, '');
-          setLoginOtp(otp);
+        } else if (activeStep === 'voice_challenge') {
+          setLoginSpokenPhrase(text);
           if (isFinal) {
-            handleLoginOtpComplete(otp);
+            handleLoginVoiceChallengeComplete(text);
           }
         }
       },
@@ -586,9 +610,66 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
     );
   };
 
+  const startLoginFaceVerification = async (cleanPhone: string, userName: string) => {
+    setLoginAuthStep('face_verify');
+    stopLoginCamera();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      });
+      loginStreamRef.current = stream;
+      setTimeout(() => {
+        if (loginVideoRef.current) {
+          loginVideoRef.current.srcObject = stream;
+          loginVideoRef.current.play().catch(() => {});
+        }
+      }, 150);
+
+      speechEngine.speak(
+        `Welcome back, ${userName}. Please look at the camera and hold still for face verification. Capturing in 3, 2, 1.`,
+        async () => {
+          await new Promise((r) => setTimeout(r, 1200));
+          let imageData = 'live_face_frame';
+          if (loginVideoRef.current) {
+            const canvas = document.createElement('canvas');
+            canvas.width = loginVideoRef.current.videoWidth || 480;
+            canvas.height = loginVideoRef.current.videoHeight || 360;
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(loginVideoRef.current, 0, 0, canvas.width, canvas.height);
+              imageData = canvas.toDataURL('image/jpeg', 0.85);
+            }
+          }
+          stopLoginCamera();
+          try {
+            const res = await api.biometricLogin({
+              phone_number: cleanPhone,
+              auth_method: 'face',
+              image_data: imageData,
+            });
+            speechEngine.playCue('success');
+            speechEngine.speak(`Face verified. Welcome back, ${res.user?.name || userName}.`);
+            onSuccess(res.user, res.token);
+          } catch (err: any) {
+            const msg = err?.message || 'Face did not match. Please try again in good lighting.';
+            setErrorMessage(msg);
+            speechEngine.playCue('alert');
+            speechEngine.speak(msg);
+          }
+        }
+      );
+    } catch {
+      const msg = 'Camera not available for face verification. Please allow camera access.';
+      setErrorMessage(msg);
+      speechEngine.playCue('alert');
+      speechEngine.speak(msg);
+    }
+  };
+
   const handleLoginPhoneComplete = async (phoneNumber: string) => {
     setIsListening(false);
-    const cleanPhone = phoneNumber.replace(/[^\d+]/g, '').trim();
+    const cleanPhone = normalizeSpokenPhone(phoneNumber).trim() || phoneNumber.replace(/[^\d+]/g, '').trim();
     if (!cleanPhone || cleanPhone.replace(/[^\d]/g, '').length < 6) {
       const msg = 'Please enter or speak a valid registered phone number.';
       setErrorMessage(msg);
@@ -599,36 +680,54 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
     speechEngine.playCue('success');
     setErrorMessage(null);
     setLoginPhone(cleanPhone);
+    loginPhoneRef.current = cleanPhone;
 
-    speechEngine.speak(`Phone number received: ${cleanPhone}. Checking account...`, async () => {
-      try {
-        const res = await api.login(cleanPhone, loginOtp.trim() || '123456');
-        if (res.token) {
-          speechEngine.speak(`Login successful. Welcome back, ${res.user?.name || 'to Wezey'}.`);
-          onSuccess(res.user, res.token);
-        } else {
-          setAwaitingOtp(true);
-          speechEngine.speak('Please speak the 6 digit verification code sent to your phone.');
-          startLoginVoiceInput();
-        }
-      } catch (err: any) {
-        const msg = err?.message || 'Phone not registered. Please check the number or register first.';
-        setErrorMessage(msg);
-        speechEngine.speak(msg);
+    try {
+      const methodRes = await api.getAuthMethod(cleanPhone);
+      const userName = methodRes.name || 'User';
+      const method = methodRes.auth_method || 'pending';
+
+      if (method === 'voice') {
+        const challenge = methodRes.challenge_phrase || 'blue river';
+        setLoginChallengePhrase(challenge);
+        loginChallengeRef.current = challenge;
+        setLoginAuthStep('voice_challenge');
+        speechEngine.speak(
+          `Welcome back, ${userName}. Voice verification required. Please tap Speak and say: ${challenge}.`,
+          () => startLoginVoiceInput('voice_challenge')
+        );
+      } else if (method === 'face') {
+        await startLoginFaceVerification(cleanPhone, userName);
+      } else {
+        const res = await api.login(cleanPhone);
+        speechEngine.speak(`Login successful. Welcome back, ${res.user?.name || userName}.`);
+        onSuccess(res.user, res.token);
       }
-    });
+    } catch (err: any) {
+      const msg = err?.message || 'Phone not registered. Please check the number or register first.';
+      setErrorMessage(msg);
+      speechEngine.speak(msg);
+    }
   };
 
-  const handleLoginOtpComplete = async (otp: string) => {
+  const handleLoginVoiceChallengeComplete = async (spoken: string) => {
     setIsListening(false);
-    speechEngine.playCue('success');
+    const cleanPhone = loginPhoneRef.current || loginPhone.replace(/[^\d+]/g, '').trim();
+    const expected = loginChallengeRef.current || loginChallengePhrase;
     try {
-      const res = await api.login(loginPhone.replace(/[^\d+]/g, '').trim(), otp || '123456');
-      speechEngine.speak(`Verification successful. Welcome back, ${res.user?.name || 'to Wezey'}.`);
+      const res = await api.biometricLogin({
+        phone_number: cleanPhone,
+        auth_method: 'voice',
+        spoken_phrase: spoken,
+        expected_phrase: expected,
+      });
+      speechEngine.playCue('success');
+      speechEngine.speak(`Voice verified. Welcome back, ${res.user?.name || 'to Wezey'}.`);
       onSuccess(res.user, res.token);
     } catch (err: any) {
-      const msg = err?.message || 'Invalid verification code. Please try again.';
+      const msg = err?.message || `Voice phrase did not match. Please say: ${expected}.`;
       setErrorMessage(msg);
+      speechEngine.playCue('alert');
       speechEngine.speak(msg);
     }
   };
@@ -944,7 +1043,7 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
           </p>
 
           <div
-            onClick={startLoginVoiceInput}
+            onClick={() => startLoginVoiceInput('phone')}
             className="craft-card"
             style={{
               padding: '1.1rem 1.25rem',
@@ -978,34 +1077,62 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
             />
           </div>
 
-          {awaitingOtp && (
+          {loginAuthStep === 'voice_challenge' && (
             <div
+              onClick={() => startLoginVoiceInput('voice_challenge')}
               className="craft-card"
               style={{
                 padding: '1.1rem 1.25rem',
                 borderRadius: '1rem',
-                borderColor: 'var(--wz-sage)',
+                borderColor: 'var(--accent)',
                 display: 'flex',
-                alignItems: 'center',
-                gap: '1rem',
+                flexDirection: 'column',
+                gap: '0.6rem',
                 marginBottom: '1.1rem',
+                cursor: 'pointer',
               }}
             >
+              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase' }}>
+                Voice Verification — Say: &ldquo;{loginChallengePhrase}&rdquo;
+              </div>
               <input
                 type="text"
-                value={loginOtp}
-                onChange={(e) => setLoginOtp(e.target.value)}
-                placeholder="Enter 6-digit OTP"
+                value={loginSpokenPhrase}
+                onClick={(e) => e.stopPropagation()}
+                onChange={(e) => setLoginSpokenPhrase(e.target.value)}
+                placeholder={`Tap & say "${loginChallengePhrase}"`}
                 style={{
-                  flex: 1,
                   border: 'none',
                   outline: 'none',
-                  fontSize: '1.1rem',
+                  fontSize: '1.08rem',
                   fontWeight: 600,
                   color: 'var(--ink)',
                   backgroundColor: 'transparent',
                 }}
               />
+            </div>
+          )}
+
+          {loginAuthStep === 'face_verify' && (
+            <div
+              style={{
+                backgroundColor: '#0f172a',
+                borderRadius: '1.25rem',
+                padding: '1.25rem',
+                marginBottom: '1.1rem',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: '0.75rem',
+                border: '2px solid #38bdf8',
+              }}
+            >
+              <div style={{ color: '#ffffff', fontWeight: 700, fontSize: '0.98rem' }}>
+                Face Verification — Hold Still
+              </div>
+              <div style={{ width: 180, height: 180, borderRadius: '50%', overflow: 'hidden', border: '3px solid #38bdf8' }}>
+                <video ref={loginVideoRef} autoPlay playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)' }} />
+              </div>
             </div>
           )}
 
@@ -1018,11 +1145,19 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
 
         <div style={{ padding: '1.25rem 1.75rem', backgroundColor: 'var(--card)', borderTop: '1.5px solid var(--border)', display: 'flex', flexDirection: 'column', gap: '0.65rem', alignItems: 'center' }}>
           <button
-            onClick={() => handleLoginPhoneComplete(loginPhone)}
+            onClick={() => {
+              if (loginAuthStep === 'voice_challenge') {
+                handleLoginVoiceChallengeComplete(loginSpokenPhrase);
+              } else if (loginAuthStep === 'face_verify') {
+                startLoginFaceVerification(loginPhoneRef.current || loginPhone, 'User');
+              } else {
+                handleLoginPhoneComplete(loginPhone);
+              }
+            }}
             className="wezey-primary-btn"
             style={{ width: '100%', maxWidth: '580px', margin: '0 auto' }}
           >
-            Continue
+            {loginAuthStep === 'voice_challenge' ? 'Verify Voice' : loginAuthStep === 'face_verify' ? 'Retry Face Scan' : 'Continue'}
           </button>
           {biometricAuth.isEnabled() && biometricAuth.getSavedCredential() && (
             <button
@@ -1069,6 +1204,48 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
     }, 80);
   };
 
+  const enterAuthChoiceStep = () => {
+    authChoiceRetriesRef.current = 0;
+    updatePreferredAuth('voice');
+    setFieldActive('auth_choice');
+    const prompt =
+      'Do you prefer voice or face recognition? Hold on screen and say voice or face. You can also swipe down or tap the screen to switch.';
+    setStatusSpeech(prompt);
+    speechEngine.playCue('success');
+    speechEngine.speak(prompt);
+  };
+
+  const selectVoiceRecognition = () => {
+    stopCamera();
+    updatePreferredAuth('voice');
+    setFieldActive('voice_enroll');
+    const prompt =
+      'Voice recognition selected. To record your voice, please hold on screen and say: My voice is my password for Wezey.';
+    setStatusSpeech(prompt);
+    speechEngine.playCue('success');
+    speechEngine.speak(prompt);
+  };
+
+  const selectFaceRecognition = () => {
+    updatePreferredAuth('face');
+    setFieldActive('face');
+    const prompt = 'Face recognition selected. Opening camera. Hold your phone in front of your face.';
+    setStatusSpeech(prompt);
+    speechEngine.playCue('success');
+    speechEngine.speak(prompt, () => {
+      startCamera();
+    });
+  };
+
+  const toggleAuthMethodOnSwipeDown = () => {
+    const currentMethod = preferredAuthRef.current;
+    if (currentMethod === 'face') {
+      selectVoiceRecognition();
+    } else {
+      selectFaceRecognition();
+    }
+  };
+
   const finalizeHoldRecording = () => {
     if (!regHoldActiveRef.current) return;
     regHoldActiveRef.current = false;
@@ -1082,6 +1259,58 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
 
     const captured = regTranscriptRef.current.trim();
     const rawField = activeFieldRef.current;
+
+    if (rawField === 'auth_choice') {
+      const lower = captured.toLowerCase();
+      if (lower.includes('voice')) {
+        selectVoiceRecognition();
+        return;
+      }
+      if (lower.includes('face')) {
+        selectFaceRecognition();
+        return;
+      }
+
+      authChoiceRetriesRef.current += 1;
+      if (authChoiceRetriesRef.current >= 3) {
+        updatePreferredAuth('pending');
+        setFieldActive(null);
+        const deferMsg = 'We will re-authenticate next time.';
+        setStatusSpeech(deferMsg);
+        speechEngine.playCue('success');
+        speechEngine.speak(deferMsg, () => {
+          handleCompleteRegistration();
+        });
+      } else {
+        speechEngine.playCue('alert');
+        const askAgain = 'Please say voice or face. Do you prefer voice or face recognition?';
+        setStatusSpeech(askAgain);
+        speechEngine.speak(askAgain);
+      }
+      return;
+    }
+
+    if (rawField === 'voice_enroll') {
+      if (!captured) {
+        speechEngine.playCue('alert');
+        const retryVoice = 'I did not hear your voice sample. Hold on screen and say: My voice is my password for Wezey.';
+        setStatusSpeech(retryVoice);
+        speechEngine.speak(retryVoice);
+        return;
+      }
+      voiceSampleRef.current = captured;
+      setVoiceEnrolled(true);
+      updatePreferredAuth('voice');
+      speechEngine.playCue('success');
+      const doneMsg = 'Voice sample saved! Completing your registration now.';
+      setStatusSpeech(doneMsg);
+      speechEngine.speak(doneMsg, () => {
+        setFieldActive(null);
+        handleCompleteRegistration();
+      });
+      return;
+    }
+
     const field: 'name' | 'phone' | 'email' =
       rawField === 'phone' || rawField === 'email' ? rawField : 'name';
 
@@ -1152,8 +1381,7 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
       speakHoldPromptForField('email');
     } else if (confirming === 'email' || current === 'email') {
       setAwaitingConfirm(null);
-      setFieldActive(null);
-      handleCompleteRegistration();
+      enterAuthChoiceStep();
     }
   };
 
@@ -1261,6 +1489,22 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
       const deltaY = clientY - gestureStartRef.current.y;
       gestureStartRef.current = null;
 
+      if (Math.abs(deltaY) > 55 && Math.abs(deltaY) > Math.abs(deltaX) && deltaY > 0) {
+        const cur = activeFieldRef.current;
+        if (cur === 'auth_choice' || cur === 'voice_enroll' || cur === 'face') {
+          if (regHoldActiveRef.current) {
+            regHoldActiveRef.current = false;
+            clearTimeout(holdMaxTimerRef.current);
+            clearInterval(holdCountdownIntervalRef.current);
+            setHoldCountdown(null);
+            speechEngine.stopListening();
+            setIsListening(false);
+          }
+          toggleAuthMethodOnSwipeDown();
+          return;
+        }
+      }
+
       if (Math.abs(deltaX) > 50 && Math.abs(deltaX) > Math.abs(deltaY)) {
         if (regHoldActiveRef.current) {
           regHoldActiveRef.current = false;
@@ -1310,7 +1554,11 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
 
         {/* Live Audio Input Visualizer Banner */}
         <div
-          onClick={() => startVoiceInput(activeField || 'name')}
+          onClick={() => {
+            if (activeField === 'auth_choice') enterAuthChoiceStep();
+            else if (activeField === 'voice_enroll') selectVoiceRecognition();
+            else startVoiceInput(activeField || 'name');
+          }}
           className="craft-card"
           style={{
             padding: '1rem 1.25rem',
@@ -1712,7 +1960,71 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
             </div>
           </div>
 
-          {/* 4. Face Recognition */}
+          {/* 4. Recognition Method (Voice Default / Swipe Down or Tap for Face) */}
+          <div
+            style={{
+              backgroundColor: 'var(--card)',
+              borderRadius: '18px',
+              padding: '1rem 1.2rem',
+              border: activeField === 'auth_choice' || activeField === 'voice_enroll' ? '2px solid var(--accent)' : '1.5px solid var(--border)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.65rem',
+              boxShadow: 'var(--shadow-sm)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+              <span style={{ fontSize: '0.96rem', fontWeight: 700, color: 'var(--ink)' }}>
+                Recognition Method (Optional)
+              </span>
+              {voiceEnrolled && (
+                <CheckCircle2 size={22} color="#16a34a" fill="#22c55e" stroke="#ffffff" />
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); selectVoiceRecognition(); }}
+                style={{
+                  flex: 1,
+                  minWidth: '120px',
+                  padding: '0.55rem 0.85rem',
+                  borderRadius: '9999px',
+                  border: preferredAuthMethod === 'voice' ? '2px solid var(--accent)' : '1.5px solid var(--border)',
+                  backgroundColor: preferredAuthMethod === 'voice' ? 'var(--accent-soft)' : 'var(--paper)',
+                  color: preferredAuthMethod === 'voice' ? 'var(--accent)' : 'var(--ink)',
+                  fontWeight: 700,
+                  fontSize: '0.84rem',
+                  cursor: 'pointer',
+                }}
+              >
+                Voice Recognition
+              </button>
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); selectFaceRecognition(); }}
+                style={{
+                  flex: 1,
+                  minWidth: '120px',
+                  padding: '0.55rem 0.85rem',
+                  borderRadius: '9999px',
+                  border: preferredAuthMethod === 'face' ? '2px solid var(--accent)' : '1.5px solid var(--border)',
+                  backgroundColor: preferredAuthMethod === 'face' ? 'var(--accent-soft)' : 'var(--paper)',
+                  color: preferredAuthMethod === 'face' ? 'var(--accent)' : 'var(--ink)',
+                  fontWeight: 700,
+                  fontSize: '0.84rem',
+                  cursor: 'pointer',
+                }}
+              >
+                Face Recognition
+              </button>
+            </div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--ink-soft)', fontWeight: 500 }}>
+              Hold &amp; say &ldquo;Voice&rdquo; or &ldquo;Face&rdquo; &bull; Swipe down to switch
+            </div>
+          </div>
+
+          {/* 5. Face Recognition */}
           <div
             onClick={startCamera}
             style={{

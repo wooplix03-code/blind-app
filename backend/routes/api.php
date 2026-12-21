@@ -24,6 +24,8 @@ Route::prefix('v1')->group(function () {
     // Rate-limited Auth & Registration Endpoints (Max 15 attempts / min)
     Route::middleware('throttle:15,1')->group(function () {
         Route::post('/auth/check', [AuthController::class, 'checkRegistered']);
+        Route::post('/auth/method', [AuthController::class, 'getAuthMethod']);
+        Route::post('/auth/biometric-login', [AuthController::class, 'biometricLogin']);
         Route::post('/auth/register', [AuthController::class, 'voiceRegister']);
         Route::post('/auth/login', [AuthController::class, 'login']);
     });

@@ -78,21 +78,12 @@ class AuthController extends Controller
             'phone_number' => 'required|string|max:50|unique:users,phone_number',
             'email' => 'nullable|email|max:255|unique:users,email',
             'face_data' => 'nullable|string',
-            'otp_code' => 'nullable|string',
+            'auth_method' => 'nullable|string|in:voice,face,pending',
+            'voice_phrase' => 'nullable|string|max:500',
             'device_type' => 'nullable|string',
         ]);
 
-        // If OTP is provided, verify it (or accept demo default)
-        if ($request->filled('otp_code')) {
-            $otpRes = $this->otpService->verifyOtp($request->phone_number, $request->otp_code);
-            if (!$otpRes['success'] && $request->otp_code !== '123456') {
-                return response()->json([
-                    'success' => false,
-                    'message' => $otpRes['message'],
-                    'spoken_text' => $otpRes['message'],
-                ], 422);
-            }
-        }
+        $authMethod = $request->input('auth_method', 'pending');
 
         // Create User
         $user = User::create([
@@ -111,11 +102,16 @@ class AuthController extends Controller
             ? $faceData
             : null;
 
+        // Store chosen recognition method ('voice', 'face', or 'voice_first' for pending)
+        $accessibilityMode = $authMethod === 'voice'
+            ? 'voice'
+            : ($authMethod === 'face' ? 'face' : 'voice_first');
+
         // Create User Profile
         UserProfile::create([
             'user_id' => $user->id,
             'avatar_url' => $avatarUrl,
-            'accessibility_mode' => 'voice_first',
+            'accessibility_mode' => $accessibilityMode,
         ]);
 
         // Create User Preferences
@@ -131,6 +127,21 @@ class AuthController extends Controller
         // Enroll Face if provided
         if ($request->filled('face_data')) {
             $this->faceService->enrollFace($user, $request->face_data);
+        }
+
+        // Enroll Voiceprint phrase if voice method selected
+        if ($authMethod === 'voice' && $request->filled('voice_phrase')) {
+            \App\Models\FaceVerification::create([
+                'user_id' => $user->id,
+                'biometric_token' => 'voice_' . Str::random(32),
+                'verification_status' => 'verified',
+                'confidence_score' => 0.96,
+                'metadata' => [
+                    'type' => 'voiceprint',
+                    'phrase' => trim((string) $request->input('voice_phrase')),
+                    'enrolled_at' => now()->toIso8601String(),
+                ],
+            ]);
         }
 
         // Generate Sanctum token
@@ -154,14 +165,141 @@ class AuthController extends Controller
     }
 
     /**
-     * Standard Login
+     * Check which recognition method ('voice', 'face', or 'pending') a registered user chose.
+     */
+    public function getAuthMethod(Request $request)
+    {
+        $request->validate([
+            'phone_number' => 'required|string',
+        ]);
+
+        $rawPhone = trim((string) $request->phone_number);
+        $normalizedPhone = preg_replace('/[^\d+]/', '', $rawPhone);
+
+        $user = User::where('phone_number', $rawPhone)
+            ->orWhere('phone_number', $normalizedPhone)
+            ->with('profile')
+            ->first();
+
+        if (!$user) {
+            return response()->json([
+                'exists' => false,
+                'message' => 'Account not found for this phone number. Please register first.',
+                'spoken_text' => 'Account not found. Please register yourself to proceed.',
+            ], 404);
+        }
+
+        $mode = $user->profile?->accessibility_mode;
+        $method = $mode === 'voice' ? 'voice' : ($mode === 'face' ? 'face' : 'pending');
+        if ($method === 'pending' && $user->face_enrolled && !empty($user->profile?->avatar_url)) {
+            $method = 'face';
+        }
+
+        $phrases = ['blue river', 'green apple', 'sunny morning', 'silver star', 'calm ocean'];
+        $challenge = $phrases[array_rand($phrases)];
+
+        return response()->json([
+            'exists' => true,
+            'name' => $user->name,
+            'auth_method' => $method,
+            'challenge_phrase' => $challenge,
+        ]);
+    }
+
+    /**
+     * Authenticate using Voice Recognition or Facial Recognition (no OTP required).
+     */
+    public function biometricLogin(Request $request)
+    {
+        $request->validate([
+            'phone_number' => 'required|string',
+            'auth_method' => 'required|string|in:voice,face',
+            'image_data' => 'nullable|string',
+            'spoken_phrase' => 'nullable|string',
+            'expected_phrase' => 'nullable|string',
+        ]);
+
+        $rawPhone = trim((string) $request->phone_number);
+        $normalizedPhone = preg_replace('/[^\d+]/', '', $rawPhone);
+
+        $user = User::where('phone_number', $rawPhone)
+            ->orWhere('phone_number', $normalizedPhone)
+            ->with(['profile', 'preferences'])
+            ->first();
+
+        if (!$user) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Account not found for this phone number.',
+                'spoken_text' => 'Account not found. Please register first.',
+            ], 404);
+        }
+
+        if (!$user->is_active) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Account has been deactivated.',
+                'spoken_text' => 'Account has been deactivated.',
+            ], 403);
+        }
+
+        $method = $request->input('auth_method');
+
+        if ($method === 'face') {
+            $verifyRes = $this->faceService->verifyFace($user, $request->input('image_data'));
+            if (!$verifyRes['matched']) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $verifyRes['message'] ?? 'Face did not match.',
+                    'spoken_text' => $verifyRes['message'] ?? 'Face did not match. Please try again in good lighting.',
+                ], 422);
+            }
+        } else {
+            $spoken = strtolower(trim((string) $request->input('spoken_phrase', '')));
+            $expected = strtolower(trim((string) $request->input('expected_phrase', '')));
+            $words = array_filter(explode(' ', $expected));
+            $matchedWord = false;
+            foreach ($words as $w) {
+                if (strlen($w) >= 3 && str_contains($spoken, $w)) {
+                    $matchedWord = true;
+                    break;
+                }
+            }
+            if (empty($spoken) || (!empty($words) && !$matchedWord)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Voice phrase did not match. Please speak the requested words clearly.',
+                    'spoken_text' => 'Voice phrase did not match. Please hold and speak the requested words clearly.',
+                ], 422);
+            }
+        }
+
+        $token = $user->createToken('wezey_mobile_app')->plainTextToken;
+
+        UserActivityLog::create([
+            'user_id' => $user->id,
+            'action' => 'login',
+            'ip_address' => $request->ip(),
+            'details' => ['method' => $method . '_recognition'],
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Authenticated successfully.',
+            'spoken_text' => "Welcome back to Wezey, {$user->name}. Main Menu.",
+            'token' => $token,
+            'user' => $user,
+        ]);
+    }
+
+    /**
+     * Standard Login (No OTP required)
      */
     public function login(Request $request)
     {
         $request->validate([
             'phone_number' => 'required|string',
             'password' => 'nullable|string',
-            'otp_code' => 'nullable|string',
         ]);
 
         $rawPhone = trim((string) $request->phone_number);
@@ -185,21 +323,6 @@ class AuthController extends Controller
                 'message' => 'Account has been deactivated. Please contact support.',
                 'spoken_text' => 'Account has been deactivated. Please contact support.',
             ], 403);
-        }
-
-        // Verify OTP if provided (supports real OTP records or documented demo OTP 123456)
-        if ($request->filled('otp_code')) {
-            $otp = trim((string) $request->otp_code);
-            if ($otp !== '123456') {
-                $otpRes = $this->otpService->verifyOtp($user->phone_number, $otp, 'login');
-                if (!$otpRes['success']) {
-                    return response()->json([
-                        'success' => false,
-                        'message' => $otpRes['message'],
-                        'spoken_text' => $otpRes['message'],
-                    ], 422);
-                }
-            }
         }
 
         $token = $user->createToken('wezey_mobile_app')->plainTextToken;

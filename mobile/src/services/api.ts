@@ -184,7 +184,8 @@ class ApiService {
     phone_number: string;
     email?: string;
     face_data?: string;
-    otp_code?: string;
+    auth_method?: 'voice' | 'face' | 'pending';
+    voice_phrase?: string;
   }) {
     const res = await this.request('/auth/register', {
       method: 'POST',
@@ -199,10 +200,37 @@ class ApiService {
     return res;
   }
 
-  public async login(phoneNumber: string, otpCode?: string) {
+  public async getAuthMethod(phoneNumber: string) {
+    return this.request('/auth/method', {
+      method: 'POST',
+      body: JSON.stringify({ phone_number: phoneNumber }),
+    });
+  }
+
+  public async biometricLogin(payload: {
+    phone_number: string;
+    auth_method: 'voice' | 'face';
+    image_data?: string;
+    spoken_phrase?: string;
+    expected_phrase?: string;
+  }) {
+    const res = await this.request('/auth/biometric-login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (res.token) {
+      this.setToken(res.token);
+    }
+    if (res.user) {
+      this.setUser(res.user);
+    }
+    return res;
+  }
+
+  public async login(phoneNumber: string) {
     const res = await this.request('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ phone_number: phoneNumber, otp_code: otpCode }),
+      body: JSON.stringify({ phone_number: phoneNumber }),
     });
     if (res.token) {
       this.setToken(res.token);
