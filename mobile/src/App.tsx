@@ -165,6 +165,7 @@ export function App() {
       speechEngine.speak('Please register or log in first.');
       return;
     }
+    analytics.trackEvent('gesture_navigation', { direction: 'left', from_screen: currentPage });
 
     // Main Menu -> Social Page. Social sub-pages -> Social Page. Primary pages -> Main Menu.
     if (currentPage === 'menu') {
@@ -189,6 +190,7 @@ export function App() {
       speechEngine.speak('Please register or log in first.');
       return;
     }
+    analytics.trackEvent('gesture_navigation', { direction: 'right', from_screen: currentPage });
 
     if (currentPage === 'feed') {
       speechEngine.speak('Opening Album.');
@@ -322,6 +324,8 @@ export function App() {
           onSuccess={(user, token) => {
             if (token) api.setToken(token);
             if (user) api.setUser(user);
+            if (user?.id) analytics.setUserId(user.id);
+            analytics.trackEvent('auth_success', { user_id: user?.id || 'unknown' });
             setCurrentUser(user);
             setIsAuthenticated(true);
             setCurrentPage('menu');

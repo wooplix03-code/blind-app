@@ -12,10 +12,12 @@
   "dependencies": {
     "@aparajita/capacitor-biometric-auth": "^10.0.0",
     "@capacitor-community/text-to-speech": "^8.0.2",
+    "@capacitor-firebase/analytics": "^8.7.0",
     "@capacitor/android": "^8.6.2",
     "@capacitor/cli": "^8.6.2",
     "@capacitor/core": "^8.6.2",
     "@capacitor/ios": "^8.7.1",
+    "firebase": "^12.19.0",
     "lucide-react": "^1.72.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
@@ -25,7 +27,9 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
+    "javascript-obfuscator": "^5.12.1",
     "oxlint": "^1.90.0",
+    "rollup-plugin-obfuscator": "^1.1.0",
     "typescript": "~7.0.2",
     "vite": "^8.3.6"
   }

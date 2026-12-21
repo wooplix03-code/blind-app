@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { speechEngine } from '../services/speechEngine';
+import { analytics } from '../services/analytics';
 import { TopNavBar } from '../components/TopNavBar';
 import {
   Users,
@@ -33,6 +34,7 @@ export const MainMenuScreen: React.FC<MainMenuProps> = ({ navigate, userName }) 
   };
 
   const handleAction = (page: string) => {
+    analytics.trackClick(`menu_action_${page}`, 'menu');
     speechEngine.playCue('success');
     navigate(page);
   };

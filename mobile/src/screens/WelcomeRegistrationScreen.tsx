@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { speechEngine } from '../services/speechEngine';
 import { api } from '../services/api';
+import { analytics } from '../services/analytics';
 import { TopNavBar } from '../components/TopNavBar';
 import { User, Phone, Mail, Camera, CheckCircle2, Volume2, LogIn, Mic, Fingerprint } from 'lucide-react';
 import { biometricAuth } from '../services/biometricAuth';
@@ -152,6 +153,7 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
 
   useEffect(() => {
     speechEngine.stopSpeaking();
+    analytics.trackImpression(`welcome_view_${view}`, 'welcome');
 
     if (view === 'welcome') {
       stopCamera();
@@ -526,6 +528,7 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
       });
 
       speechEngine.speak(`Registration complete! Welcome to Wezey, ${res.user?.name || regName}. Opening your main menu now.`);
+      analytics.trackEvent('registration_complete', { method: 'voice' });
       onSuccess(res.user, res.token);
     } catch (err: any) {
       console.error('Registration error:', err);
