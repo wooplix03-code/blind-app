@@ -208,25 +208,32 @@ class SpeechEngine {
 
     // Native Android / iOS TTS via @capacitor-community/text-to-speech
     if (Capacitor.isNativePlatform()) {
+      const speakNative = (attempt = 0) => {
+        TextToSpeech.speak({
+          text: cleanText,
+          lang: chosenLang,
+          rate: 0.95,
+          pitch: 1.05,
+          volume: 1.0,
+          category: 'playback', // Always audible for blind users even if Silent switch is ON
+        })
+          .then(() => {
+            if (onEnd) setTimeout(onEnd, 150);
+          })
+          .catch((err) => {
+            if (attempt < 1) {
+              // Cold-start retry: Android TTS service may still be binding on launch
+              setTimeout(() => speakNative(attempt + 1), 650);
+              return;
+            }
+            console.warn('Native TTS error, falling back to Web Speech:', err);
+            this.speakWeb(cleanText, onEnd, chosenLang);
+          });
+      };
+
       TextToSpeech.stop()
         .catch(() => {})
-        .finally(() => {
-          TextToSpeech.speak({
-            text: cleanText,
-            lang: chosenLang,
-            rate: 0.95,
-            pitch: 1.05,
-            volume: 1.0,
-            category: 'ambient',
-          })
-            .then(() => {
-              if (onEnd) setTimeout(onEnd, 150);
-            })
-            .catch((err) => {
-              console.warn('Native TTS error, falling back to Web Speech:', err);
-              this.speakWeb(cleanText, onEnd, chosenLang);
-            });
-        });
+        .finally(() => speakNative(0));
       return;
     }
 

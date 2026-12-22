@@ -166,15 +166,15 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
   const lastTouchTimeRef = useRef<number>(0);
 
   useEffect(() => {
-    speechEngine.stopSpeaking();
     analytics.trackImpression(`welcome_view_${view}`, 'welcome');
 
     if (view === 'welcome') {
       stopCamera();
-      speechEngine.speak(
-        'Welcome to Wezey. Tap anywhere once to Create Account, or double tap to Sign In.'
-      );
+      const welcomeMsg = 'Welcome to Wezey. Tap anywhere once to Create Account, or double tap to Sign In.';
+      setStatusSpeech(welcomeMsg);
+      speechEngine.speak(welcomeMsg);
     } else if (view === 'registration') {
+      speechEngine.stopSpeaking();
       // Immediately highlight Full Name field and speak exact welcome + hold instruction
       setFieldActive('name');
       setAwaitingConfirm(null);
@@ -789,19 +789,33 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
                 Wezey
               </span>
             </div>
-            <div
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                speechEngine.playCue('mic_start');
+                speechEngine.speak(
+                  'Welcome to Wezey. Tap anywhere once to Create Account, or double tap to Sign In.'
+                );
+              }}
+              aria-label="Play Voice Instructions"
               style={{
-                background: 'rgba(255,255,255,0.12)',
+                background: 'rgba(255,255,255,0.18)',
+                border: '1.5px solid rgba(255,255,255,0.45)',
                 borderRadius: '9999px',
-                padding: '0.3rem 0.85rem',
-                fontSize: '0.72rem',
-                fontWeight: 600,
-                color: '#DBEAFE',
-                border: '1px solid rgba(255,255,255,0.2)',
+                color: '#ffffff',
+                padding: '0.4rem 0.85rem',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                cursor: 'pointer',
               }}
             >
-              Voice-First Platform
-            </div>
+              <Volume2 size={15} />
+              <span>Voice Guide</span>
+            </button>
           </div>
 
           {/* ---- Hero Center — Voice Icon ---- */}
