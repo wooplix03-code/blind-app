@@ -16,21 +16,23 @@ interface ChatMessage {
 }
 
 export const VisualizationScreen: React.FC<VisProps> = ({ navigate }) => {
-  const [photoUrl, setPhotoUrl] = useState<string>(
-    'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=800&q=80'
-  );
+  const [photoUrl, setPhotoUrl] = useState<string>('');
   const [isCameraActive, setIsCameraActive] = useState<boolean>(false);
+  const [hasCapturedPhoto, setHasCapturedPhoto] = useState<boolean>(false);
   const [userLocation, setUserLocation] = useState<{ lat: number; lon: number } | null>(null);
   const [isHolding, setIsHolding] = useState<boolean>(false);
   const [isSearching, setIsSearching] = useState<boolean>(false);
   const [textInput, setTextInput] = useState<string>('');
   const [sessionUuid] = useState<string>(`session-viz-${Date.now()}`);
+  const holdTranscriptRef = useRef<string>('');
+  const holdActiveRef = useRef<boolean>(false);
+  const streamRef = useRef<MediaStream | null>(null);
 
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'init-1',
       sender: 'assistant',
-      displayContent: 'You are in a room with 5 people standing in front of you and an open pathway ahead.',
+      displayContent: 'Point your camera at what you want to see. Hold anywhere on screen and release to capture a photo, or ask any question.',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     },
   ]);
@@ -39,13 +41,13 @@ export const VisualizationScreen: React.FC<VisProps> = ({ navigate }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
-  // Auto-request location and announce on load
+  // Auto-start live camera, location, and speak clear Visualize instructions on load
   useEffect(() => {
     speechEngine.speak(
-      'Visualization Page. You are in a room with 5 people standing in front of you. Tap the photo to snap a new picture, or hold anywhere on screen to ask any question based on this image.'
+      'Visualize page. Hold your camera toward what you want to see. Hold anywhere on screen and release to capture a photo, or ask any question.'
     );
+    startCamera();
 
-    // Auto-enable location service so questions about nearby restaurants, shops, and surroundings have live GPS
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
@@ -53,42 +55,55 @@ export const VisualizationScreen: React.FC<VisProps> = ({ navigate }) => {
             lat: pos.coords.latitude,
             lon: pos.coords.longitude,
           });
-          console.log('Location acquired:', pos.coords.latitude, pos.coords.longitude);
         },
-        (err) => {
-          console.warn('Geolocation notice:', err.message);
-          // Default to central Kuala Lumpur coordinates for demo accuracy
+        () => {
           setUserLocation({ lat: 3.1390, lon: 101.6869 });
         },
         { enableHighAccuracy: true, timeout: 6000 }
       );
     }
+
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+      speechEngine.stopListening();
+    };
   }, []);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isSearching]);
 
-  // Start live hardware camera stream if desired
+  // Start live hardware camera stream (rear camera on mobile, fallback to default webcam on PC)
   const startCamera = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' },
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false,
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
+      streamRef.current = stream;
+      setHasCapturedPhoto(false);
+      setIsCameraActive(true);
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
-        videoRef.current.play();
-        setIsCameraActive(true);
-        speechEngine.speak('Camera active. Tap anywhere on the view to capture.');
+        videoRef.current.play().catch(() => {});
       }
     } catch (e) {
-      console.warn('Camera access fallback:', e);
-      // If hardware webcam not accessible, cycle realistic test scenes
-      cycleDemoPhoto();
+      console.warn('Camera access error:', e);
+      setIsCameraActive(false);
+      speechEngine.speak('Camera permission is needed. Please allow camera access to capture live photos.');
     }
   };
 
-  const capturePhoto = () => {
+  const capturePhoto = async () => {
+    speechEngine.stopSpeaking();
     speechEngine.playCue('shutter');
 
     if (isCameraActive && videoRef.current && canvasRef.current) {
@@ -99,65 +114,53 @@ export const VisualizationScreen: React.FC<VisProps> = ({ navigate }) => {
       const ctx = canvas.getContext('2d');
       if (ctx) {
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const dataUrl = canvas.toDataURL('image/jpeg');
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
         setPhotoUrl(dataUrl);
+        setHasCapturedPhoto(true);
 
-        // Stop stream
-        const stream = video.srcObject as MediaStream;
-        if (stream) stream.getTracks().forEach((track) => track.stop());
+        if (streamRef.current) {
+          streamRef.current.getTracks().forEach((track) => track.stop());
+          streamRef.current = null;
+        }
         setIsCameraActive(false);
 
-        const newDesc = 'Photo captured, completed. The camera shows your immediate surroundings with clear lighting and pathway ahead.';
-        speechEngine.speak(newDesc);
-
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `assistant-snap-${Date.now()}`,
-            sender: 'assistant',
-            displayContent: newDesc,
-            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          },
-        ]);
+        setIsSearching(true);
+        speechEngine.speak('Photo captured. Analyzing what is in front of you...');
+        try {
+          const res = await api.aiVisualize(dataUrl, sessionUuid);
+          const desc = res.spoken_text || res.answer || 'Photo captured and analyzed.';
+          speechEngine.playCue('success');
+          speechEngine.speak(desc);
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `assistant-snap-${Date.now()}`,
+              sender: 'assistant',
+              displayContent: desc,
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            },
+          ]);
+        } catch {
+          const fallbackDesc = 'Photo captured. You can now hold anywhere on screen and ask any question about it.';
+          speechEngine.speak(fallbackDesc);
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `assistant-snap-${Date.now()}`,
+              sender: 'assistant',
+              displayContent: fallbackDesc,
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            },
+          ]);
+        } finally {
+          setIsSearching(false);
+        }
         return;
       }
     }
 
-    // Fallback cycle demo photos
-    cycleDemoPhoto();
-  };
-
-  const cycleDemoPhoto = () => {
-    const demoPhotos = [
-      {
-        url: 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=800&q=80',
-        desc: 'Photo captured, completed. You are in a well-lit office hallway with 5 people smiling in front of you.',
-      },
-      {
-        url: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=800&q=80',
-        desc: 'Photo captured, completed. You are facing an open-air restaurant terrace with tables and dining patrons.',
-      },
-      {
-        url: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=800&q=80',
-        desc: 'Photo captured, completed. You are outdoors near a scenic park pathway with trees and clear pavement.',
-      },
-    ];
-
-    const nextIndex = Math.floor(Math.random() * demoPhotos.length);
-    const chosen = demoPhotos[nextIndex];
-    setPhotoUrl(chosen.url);
-
-    speechEngine.speak(chosen.desc);
-
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `assistant-snap-${Date.now()}`,
-        sender: 'assistant',
-        displayContent: chosen.desc,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      },
-    ]);
+    // If camera isn't active yet, open live camera instead of showing fake pre-captured photos
+    await startCamera();
   };
 
   // Process user's question about the image (chat-style)
@@ -222,23 +225,43 @@ export const VisualizationScreen: React.FC<VisProps> = ({ navigate }) => {
     }
   };
 
-  const handleMicMouseDown = () => {
+  const handleMicMouseDown = (e?: React.TouchEvent | React.MouseEvent) => {
+    const target = e?.target as HTMLElement | undefined;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'BUTTON' || target.closest('button'))) {
+      return;
+    }
+    if (holdActiveRef.current) return;
+    holdActiveRef.current = true;
+    holdTranscriptRef.current = '';
     setIsHolding(true);
+    // Cancel any instruction speech immediately so user can accelerate by holding anytime
+    speechEngine.stopSpeaking();
     speechEngine.playCue('mic_start');
-    speechEngine.speak('What do you want to ask about this image?', () => {
-      speechEngine.startListening((text, isFinal) => {
-        if (isFinal) {
-          setIsHolding(false);
-          askImageQuestion(text);
-        }
-      });
+
+    if (!hasCapturedPhoto && isCameraActive) {
+      // Hold anywhere on live camera preview -> release captures the live photo!
+      return;
+    }
+
+    speechEngine.startListening((text) => {
+      holdTranscriptRef.current = text;
     });
   };
 
   const handleMicMouseUp = () => {
-    if (isHolding) {
-      setIsHolding(false);
-      speechEngine.stopListening();
+    if (!holdActiveRef.current) return;
+    holdActiveRef.current = false;
+    setIsHolding(false);
+
+    if (!hasCapturedPhoto && isCameraActive) {
+      capturePhoto();
+      return;
+    }
+
+    speechEngine.stopListening();
+    const spoken = holdTranscriptRef.current.trim();
+    if (spoken) {
+      askImageQuestion(spoken);
     }
   };
 
@@ -251,7 +274,14 @@ export const VisualizationScreen: React.FC<VisProps> = ({ navigate }) => {
   };
 
   return (
-    <div className="screen-content-responsive" style={{ backgroundColor: 'var(--paper)', display: 'flex', flexDirection: 'column' }}>
+    <div
+      className="screen-content-responsive"
+      style={{ backgroundColor: 'var(--paper)', display: 'flex', flexDirection: 'column' }}
+      onMouseDown={handleMicMouseDown}
+      onMouseUp={handleMicMouseUp}
+      onTouchStart={handleMicMouseDown}
+      onTouchEnd={handleMicMouseUp}
+    >
       <TopNavBar
         title="Visualize"
         showBack={true}

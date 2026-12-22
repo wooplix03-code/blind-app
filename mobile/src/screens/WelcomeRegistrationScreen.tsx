@@ -1778,12 +1778,12 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
               backgroundColor: 'var(--card)',
               borderRadius: '18px',
               padding: '1rem 1.2rem',
-              border: activeField === 'name' ? '2px solid var(--accent)' : '1.5px solid var(--border)',
+              border: activeField === 'name' ? '3px solid #dc2626' : '1.5px solid var(--border)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: '0.75rem',
-              boxShadow: 'var(--shadow-sm)',
+              boxShadow: activeField === 'name' ? '0 0 0 5px rgba(220, 38, 38, 0.20)' : 'var(--shadow-sm)',
               cursor: 'pointer',
             }}
           >
@@ -1841,12 +1841,12 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
               backgroundColor: 'var(--card)',
               borderRadius: '18px',
               padding: '1rem 1.2rem',
-              border: activeField === 'phone' ? '2px solid var(--accent)' : '1.5px solid var(--border)',
+              border: activeField === 'phone' ? '3px solid #dc2626' : '1.5px solid var(--border)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: '0.75rem',
-              boxShadow: 'var(--shadow-sm)',
+              boxShadow: activeField === 'phone' ? '0 0 0 5px rgba(220, 38, 38, 0.20)' : 'var(--shadow-sm)',
               cursor: 'pointer',
             }}
           >
@@ -1904,12 +1904,12 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
               backgroundColor: 'var(--card)',
               borderRadius: '18px',
               padding: '1rem 1.2rem',
-              border: activeField === 'email' ? '2px solid var(--accent)' : '1.5px solid var(--border)',
+              border: activeField === 'email' ? '3px solid #dc2626' : '1.5px solid var(--border)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: '0.75rem',
-              boxShadow: 'var(--shadow-sm)',
+              boxShadow: activeField === 'email' ? '0 0 0 5px rgba(220, 38, 38, 0.20)' : 'var(--shadow-sm)',
               cursor: 'pointer',
             }}
           >
@@ -1966,11 +1966,11 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
               backgroundColor: 'var(--card)',
               borderRadius: '18px',
               padding: '1rem 1.2rem',
-              border: activeField === 'auth_choice' || activeField === 'voice_enroll' ? '2px solid var(--accent)' : '1.5px solid var(--border)',
+              border: activeField === 'auth_choice' || activeField === 'voice_enroll' ? '3px solid #dc2626' : '1.5px solid var(--border)',
               display: 'flex',
               flexDirection: 'column',
               gap: '0.65rem',
-              boxShadow: 'var(--shadow-sm)',
+              boxShadow: activeField === 'auth_choice' || activeField === 'voice_enroll' ? '0 0 0 5px rgba(220, 38, 38, 0.20)' : 'var(--shadow-sm)',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>

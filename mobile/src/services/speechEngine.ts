@@ -13,13 +13,18 @@ class SpeechEngine {
   public isListening: boolean = false;
   private micPermissionGranted: boolean = false;
   private voicesReady: boolean = false;
+  private hasUserInteracted: boolean = false;
   private pendingGestureSpeech: { text: string; onEnd?: () => void; lang?: string } | null = null;
 
   constructor() {
     if (typeof window !== 'undefined') {
       const unlockOnGesture = () => {
+        this.hasUserInteracted = true;
         if (this.audioCtx && this.audioCtx.state === 'suspended') {
           this.audioCtx.resume().catch(() => {});
+        }
+        if (this.synth && this.synth.paused) {
+          this.synth.resume();
         }
         if (this.pendingGestureSpeech) {
           const pending = this.pendingGestureSpeech;
@@ -28,9 +33,11 @@ class SpeechEngine {
         }
         window.removeEventListener('touchstart', unlockOnGesture, true);
         window.removeEventListener('pointerdown', unlockOnGesture, true);
+        window.removeEventListener('click', unlockOnGesture, true);
       };
       window.addEventListener('touchstart', unlockOnGesture, { capture: true, passive: true });
       window.addEventListener('pointerdown', unlockOnGesture, { capture: true, passive: true });
+      window.addEventListener('click', unlockOnGesture, { capture: true, passive: true });
     }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       this.synth = window.speechSynthesis;
@@ -230,6 +237,11 @@ class SpeechEngine {
     if (!this.synth) {
       if (onEnd) onEnd();
       return;
+    }
+
+    // iOS Safari silently drops speechSynthesis calls before first user gesture without firing onerror
+    if (!this.hasUserInteracted) {
+      this.pendingGestureSpeech = { text: cleanText, onEnd, lang: chosenLang };
     }
 
     this.synth.cancel();

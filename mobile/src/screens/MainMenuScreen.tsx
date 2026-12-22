@@ -22,7 +22,7 @@ export const MainMenuScreen: React.FC<MainMenuProps> = ({ navigate, userName }) 
 
   useEffect(() => {
     speechEngine.speak(
-      'Main Menu. Swipe left for Social. Swipe right to Ask Anything. Swipe up for Visualize. Hold anywhere and say the page name.'
+      'Main Menu. Swipe left for social page, swipe right to ask a question, swipe up to visualize, swipe down to change language, and shake your phone to return to main menu.'
     );
   }, []);
 

@@ -176,12 +176,14 @@ export const GlobalGestureOverlay: React.FC<GlobalGestureOverlayProps> = ({
   }, [isAuthenticated, currentPage, onSwipeLeft, onSwipeRight, onSwipeUp, onSwipeDown, onShakeOnce, onShakeTwice]);
 
   const MIN_SWIPE_DISTANCE = 45;
-  const HOLD_THRESHOLD_MS = 400;
+  const HOLD_THRESHOLD_MS = 350;
+  const suppressClickUntilRef = useRef<number>(0);
 
   const handleTouchStart = (e: React.TouchEvent | React.MouseEvent) => {
     if (!isAuthenticated || currentPage === 'welcome') return;
     const target = e.target as HTMLElement;
-    if (target.tagName === 'BUTTON' || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.closest('button')) {
+    // Allow swiping and holding across cards/tables/buttons — only skip text input fields
+    if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') {
       return;
     }
 
@@ -192,26 +194,32 @@ export const GlobalGestureOverlay: React.FC<GlobalGestureOverlayProps> = ({
     isHoldActive.current = false;
     speechTranscriptRef.current = '';
 
+    // On Visualize page, the screen itself owns press-and-hold photo capture
+    if (currentPage === 'visualization' || currentPage === 'visual') {
+      return;
+    }
+
     holdTimer.current = setTimeout(() => {
       isHoldActive.current = true;
+      suppressClickUntilRef.current = Date.now() + 500;
       setIsRecording(true);
       setVoiceStatus('Listening... Speak now');
 
+      // Stop any playing instruction immediately so user can accelerate by holding anytime
+      speechEngine.stopSpeaking();
       speechEngine.playCue('mic_start');
-      speechEngine.speak('How can I help?', () => {
-        speechEngine.startListening(
-          (transcript, isFinal) => {
-            speechTranscriptRef.current = transcript;
-            setSpokenTranscript(transcript);
-            if (isFinal) {
-              processGlobalVoiceCommand(transcript);
-            }
-          },
-          (err) => {
-            console.log('Voice capture error:', err);
+      speechEngine.startListening(
+        (transcript, isFinal) => {
+          speechTranscriptRef.current = transcript;
+          setSpokenTranscript(transcript);
+          if (isFinal) {
+            processGlobalVoiceCommand(transcript);
           }
-        );
-      });
+        },
+        (err) => {
+          console.log('Voice capture error:', err);
+        }
+      );
     }, HOLD_THRESHOLD_MS);
   };
 
@@ -273,29 +281,33 @@ export const GlobalGestureOverlay: React.FC<GlobalGestureOverlayProps> = ({
     }
 
     if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > MIN_SWIPE_DISTANCE) {
+      suppressClickUntilRef.current = Date.now() + 450;
       if (deltaX < 0) {
-        // Swipe Left: Acts as back button everywhere
+        // Swipe Left: Acts as back button everywhere (Social from Main Menu)
         speechEngine.playCue('success');
         if (onSwipeLeft) onSwipeLeft();
       } else {
-        speechEngine.playCue('success');
+        // Swipe Right: Restricted in App.tsx to Main Menu -> Ask, Social Feed -> Album
         if (onSwipeRight) onSwipeRight();
       }
     } else if (Math.abs(deltaY) > Math.abs(deltaX) && Math.abs(deltaY) > MIN_SWIPE_DISTANCE) {
+      suppressClickUntilRef.current = Date.now() + 450;
       if (!isAuthenticated) {
         speechEngine.speak('Please register or login first to access this feature.');
         return;
       }
       if (deltaY < 0) {
-        speechEngine.playCue('success');
+        // Swipe Up: Restricted in App.tsx to Main Menu -> Visualize
         if (onSwipeUp) onSwipeUp();
       } else {
-        // Swipe Down: Change language between Malay and English
-        speechEngine.playCue('success');
-        if (onLanguageToggle) {
-          onLanguageToggle();
-        } else if (onSwipeDown) {
-          onSwipeDown();
+        // Swipe Down: Only toggle language on Main Menu
+        if (currentPage === 'menu') {
+          speechEngine.playCue('success');
+          if (onLanguageToggle) {
+            onLanguageToggle();
+          } else if (onSwipeDown) {
+            onSwipeDown();
+          }
         }
       }
     }
@@ -365,7 +377,7 @@ export const GlobalGestureOverlay: React.FC<GlobalGestureOverlayProps> = ({
     // If user asks any actual question on Main Menu, AI smartly directs to “Ask Questions” page:
     // "Directing to Ask Questions page" -> searching -> then speaks answer!
     if (currentPage === 'menu') {
-      if (lower.includes('visual') || lower.includes('camera') || lower.includes('see') || lower.includes('look')) {
+      if (lower.includes('visual') || lower.includes('camera') || lower.includes('see') || lower.includes('look') || lower.includes('describe') || lower.includes('photo')) {
         speechEngine.speak('Opening Visualization Page.');
         navigate('visualization');
       } else if (lower.includes('friend') || lower.includes('people') || lower.includes('request') || lower.includes('connect')) {
@@ -499,6 +511,12 @@ export const GlobalGestureOverlay: React.FC<GlobalGestureOverlayProps> = ({
       onMouseDown={handleTouchStart}
       onMouseMove={handleTouchMove}
       onMouseUp={handleTouchEnd}
+      onClickCapture={(e) => {
+        if (Date.now() < suppressClickUntilRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
     >
       {/* Active Screen Content */}
       <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>

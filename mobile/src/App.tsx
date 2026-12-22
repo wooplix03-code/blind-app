@@ -190,12 +190,16 @@ export function App() {
       speechEngine.speak('Please register or log in first.');
       return;
     }
-    analytics.trackEvent('gesture_navigation', { direction: 'right', from_screen: currentPage });
 
+    // Only allow Swipe Right on Main Menu (-> Ask Questions) and Social Feed (-> Album)
     if (currentPage === 'feed') {
+      analytics.trackEvent('gesture_navigation', { direction: 'right', from_screen: currentPage });
+      speechEngine.playCue('success');
       speechEngine.speak('Opening Album.');
       setCurrentPage('album');
     } else if (currentPage === 'menu') {
+      analytics.trackEvent('gesture_navigation', { direction: 'right', from_screen: currentPage });
+      speechEngine.playCue('success');
       speechEngine.speak('Opening Ask Questions.');
       setCurrentPage('ask-questions');
     }
@@ -206,6 +210,9 @@ export function App() {
       speechEngine.speak('Please register or log in first.');
       return;
     }
+    // Only allow Swipe Up to Visualize from Main Menu — never jump out of other product pages
+    if (currentPage !== 'menu') return;
+    speechEngine.playCue('success');
     speechEngine.speak('Opening Visualization Page.');
     setCurrentPage('visualization');
   };
@@ -228,18 +235,17 @@ export function App() {
   };
 
   // Device Sensor Shake Handlers
-  // Shake 1 time: return to Main Menu
+  // Shake device: ALWAYS close any product and return to Main Menu
   const handleShakeOnce = () => {
     if (!isAuthenticated) return;
     speechEngine.speak('Returning to Main Menu.');
     setCurrentPage('menu');
   };
 
-  // Shake 2 times: access Profile
   const handleShakeTwice = () => {
     if (!isAuthenticated) return;
-    speechEngine.speak('Opening Profile.');
-    setCurrentPage('profile');
+    speechEngine.speak('Returning to Main Menu.');
+    setCurrentPage('menu');
   };
 
   if (isAuthenticated && biometricLocked) {
