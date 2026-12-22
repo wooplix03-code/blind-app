@@ -47,8 +47,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   return (
     <header
       style={{
-        height: '66px',
-        padding: '0 1.25rem',
+        height: '62px',
+        padding: '0 0.9rem',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -56,7 +56,11 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         borderBottom: '1.5px solid var(--border)',
         zIndex: 50,
         flexShrink: 0,
-        gap: '0.75rem',
+        gap: '0.45rem',
+        width: '100%',
+        maxWidth: '100%',
+        overflow: 'hidden',
+        boxSizing: 'border-box',
       }}
     >
       {/* Left section: Back button or Warm Editorial Logo */}
@@ -118,6 +122,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                 Wezey
               </div>
               <div
+                className="topbar-voice-pill"
                 style={{
                   fontSize: '0.68rem',
                   fontWeight: 600,
@@ -193,6 +198,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexShrink: 0 }}>
         <button
           type="button"
+          className="topbar-voice-pill"
           onClick={() => setScale(themePrefs.toggleScale())}
           aria-pressed={scale === 'large'}
           title="Toggle large text size"

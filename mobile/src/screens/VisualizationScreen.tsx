@@ -314,12 +314,32 @@ export const VisualizationScreen: React.FC<VisProps> = ({ navigate }) => {
               muted
               style={{ width: '100%', height: '100%', objectFit: 'cover' }}
             />
-          ) : (
+          ) : photoUrl ? (
             <img
               src={photoUrl}
-              alt="Surroundings"
+              alt="Captured surroundings"
               style={{ width: '100%', height: '100%', objectFit: 'cover' }}
             />
+          ) : (
+            <div
+              style={{
+                width: '100%',
+                height: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.5rem',
+                color: '#E7E5E4',
+                padding: '1rem',
+                textAlign: 'center',
+              }}
+            >
+              <Camera size={38} color="#93C5FD" />
+              <span style={{ fontSize: '0.92rem', fontWeight: 700 }}>
+                Tap anywhere or hold &amp; release to capture
+              </span>
+            </div>
           )}
 
           {/* Camera Shutter Overlay Pill */}
