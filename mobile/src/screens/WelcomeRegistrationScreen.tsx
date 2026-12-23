@@ -154,6 +154,8 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
 
   const lastTapRef = useRef<number>(0);
   const timeoutRef = useRef<any>(null);
+  const hasSpokenWelcomeOnGestureRef = useRef<boolean>(false);
+  const SHOW_FACE_RECOGNITION = false; // Hidden for now per client request (code preserved)
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const phoneInputRef = useRef<HTMLInputElement | null>(null);
   const emailInputRef = useRef<HTMLInputElement | null>(null);
@@ -165,24 +167,83 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
   const gestureStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const lastTouchTimeRef = useRef<number>(0);
 
+  const resetRegistrationFields = () => {
+    clearTimeout(silenceTimerRef.current);
+    clearTimeout(regHoldTimerRef.current);
+    clearTimeout(holdMaxTimerRef.current);
+    clearInterval(holdCountdownIntervalRef.current);
+    silenceRetryRef.current = 0;
+    authChoiceRetriesRef.current = 0;
+    regHoldActiveRef.current = false;
+    regTranscriptRef.current = '';
+    updateName('');
+    updatePhone('');
+    updateEmail('');
+    voiceSampleRef.current = '';
+    faceImageRef.current = null;
+    setCapturedFaceImage(null);
+    setVoiceEnrolled(false);
+    setFaceEnrolled(false);
+    updatePreferredAuth('voice');
+    setFieldActive('name');
+    setAwaitingConfirm(null);
+    setHoldCountdown(null);
+    setInterimText('');
+    setIsListening(false);
+    setErrorMessage(null);
+    setAlreadyRegisteredPhone(null);
+    stopCamera();
+  };
+
+  const scheduleFieldSilenceReminder = (field: 'name' | 'phone' | 'email' | 'voice_enroll', retryCount = 0) => {
+    clearTimeout(silenceTimerRef.current);
+    silenceRetryRef.current = retryCount;
+    silenceTimerRef.current = setTimeout(() => {
+      if (regHoldActiveRef.current || awaitingConfirmRef.current || isSubmittingRef.current) return;
+      if (activeFieldRef.current !== field) return;
+
+      if (retryCount < 3) {
+        let prompt = 'Please hold on screen and tell us your name.';
+        if (field === 'phone') prompt = 'Please hold on screen and tell us your phone number.';
+        else if (field === 'email') prompt = 'Please hold on screen to tell us your email address. Optional.';
+        else if (field === 'voice_enroll') prompt = 'Voice recognition. Please hold on screen and say: My voice is my password for Wezey.';
+        setStatusSpeech(prompt);
+        speechEngine.playCue('alert');
+        speechEngine.speak(prompt, () => {
+          scheduleFieldSilenceReminder(field, retryCount + 1);
+        });
+      } else {
+        const goodbye = 'Thank you for using Wezey. Goodbye!';
+        setStatusSpeech(goodbye);
+        speechEngine.speak(goodbye, () => {
+          resetRegistrationFields();
+          setView('welcome');
+          try {
+            window.close();
+          } catch {}
+        });
+      }
+    }, 5000);
+  };
+
   useEffect(() => {
     analytics.trackImpression(`welcome_view_${view}`, 'welcome');
 
     if (view === 'welcome') {
-      stopCamera();
+      resetRegistrationFields();
       const welcomeMsg = 'Welcome to Wezey. Tap anywhere once to Create Account, or double tap to Sign In.';
       setStatusSpeech(welcomeMsg);
       speechEngine.speak(welcomeMsg);
     } else if (view === 'registration') {
       speechEngine.stopSpeaking();
+      resetRegistrationFields();
       // Immediately highlight Full Name field and speak exact welcome + hold instruction
-      setFieldActive('name');
-      setAwaitingConfirm(null);
-      setHoldCountdown(null);
       const welcomePrompt = 'Welcome to Wezey. To create an account, please hold on screen and tell us your name.';
       setStatusSpeech(welcomePrompt);
       setTimeout(() => nameInputRef.current?.focus(), 100);
-      speechEngine.speak(welcomePrompt);
+      speechEngine.speak(welcomePrompt, () => {
+        scheduleFieldSilenceReminder('name', 0);
+      });
     } else if (view === 'login') {
       stopCamera();
       speechEngine.ensureMicAccess().then(() => {
@@ -333,6 +394,15 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
   };
 
   const handleWelcomeTap = () => {
+    // On Web browsers, autoplay policy blocks voice before first tap.
+    // Let the very first tap anywhere unlock & speak Welcome instructions without navigating away!
+    if (!hasSpokenWelcomeOnGestureRef.current && !speechEngine.hasInteracted()) {
+      hasSpokenWelcomeOnGestureRef.current = true;
+      speechEngine.speak('Welcome to Wezey. Tap anywhere once to Create Account, or double tap to Sign In.');
+      return;
+    }
+    hasSpokenWelcomeOnGestureRef.current = true;
+
     const now = Date.now();
     const DOUBLE_TAP_DELAY = 300;
 
@@ -1207,7 +1277,9 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
     if (field === 'phone') prompt = 'Please hold on screen and tell us your phone number.';
     else if (field === 'email') prompt = 'Please hold on screen to tell us your email address. Optional.';
     setStatusSpeech(prompt);
-    speechEngine.speak(prompt);
+    speechEngine.speak(prompt, () => {
+      scheduleFieldSilenceReminder(field, 0);
+    });
   };
 
   const focusFieldInput = (field: 'name' | 'phone' | 'email') => {
@@ -1220,6 +1292,10 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
 
   const enterAuthChoiceStep = () => {
     authChoiceRetriesRef.current = 0;
+    if (!SHOW_FACE_RECOGNITION) {
+      selectVoiceRecognition();
+      return;
+    }
     updatePreferredAuth('voice');
     setFieldActive('auth_choice');
     const prompt =
@@ -1237,7 +1313,9 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
       'Voice recognition selected. To record your voice, please hold on screen and say: My voice is my password for Wezey.';
     setStatusSpeech(prompt);
     speechEngine.playCue('success');
-    speechEngine.speak(prompt);
+    speechEngine.speak(prompt, () => {
+      scheduleFieldSilenceReminder('voice_enroll', 0);
+    });
   };
 
   const selectFaceRecognition = () => {
@@ -1425,7 +1503,7 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
     }
 
     const target = e.target as HTMLElement;
-    if (target.tagName === 'BUTTON' || target.tagName === 'INPUT' || target.closest('button')) return;
+    if (target.tagName === 'BUTTON' || target.closest('button')) return;
 
     const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
     const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
@@ -2014,32 +2092,36 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
               >
                 Voice Recognition
               </button>
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); selectFaceRecognition(); }}
-                style={{
-                  flex: 1,
-                  minWidth: '120px',
-                  padding: '0.55rem 0.85rem',
-                  borderRadius: '9999px',
-                  border: preferredAuthMethod === 'face' ? '2px solid var(--accent)' : '1.5px solid var(--border)',
-                  backgroundColor: preferredAuthMethod === 'face' ? 'var(--accent-soft)' : 'var(--paper)',
-                  color: preferredAuthMethod === 'face' ? 'var(--accent)' : 'var(--ink)',
-                  fontWeight: 700,
-                  fontSize: '0.84rem',
-                  cursor: 'pointer',
-                }}
-              >
-                Face Recognition
-              </button>
+              {SHOW_FACE_RECOGNITION && (
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); selectFaceRecognition(); }}
+                  style={{
+                    flex: 1,
+                    minWidth: '120px',
+                    padding: '0.55rem 0.85rem',
+                    borderRadius: '9999px',
+                    border: preferredAuthMethod === 'face' ? '2px solid var(--accent)' : '1.5px solid var(--border)',
+                    backgroundColor: preferredAuthMethod === 'face' ? 'var(--accent-soft)' : 'var(--paper)',
+                    color: preferredAuthMethod === 'face' ? 'var(--accent)' : 'var(--ink)',
+                    fontWeight: 700,
+                    fontSize: '0.84rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Face Recognition
+                </button>
+              )}
             </div>
             <div style={{ fontSize: '0.78rem', color: 'var(--ink-soft)', fontWeight: 500 }}>
-              Hold &amp; say &ldquo;Voice&rdquo; or &ldquo;Face&rdquo; &bull; Swipe down to switch
+              {SHOW_FACE_RECOGNITION
+                ? 'Hold & say "Voice" or "Face" • Swipe down to switch'
+                : 'Hold anywhere on screen and say: My voice is my password for Wezey'}
             </div>
           </div>
 
-          {/* 5. Face Recognition */}
-          <div
+          {/* 5. Face Recognition (Hidden for now — code preserved) */}
+          {SHOW_FACE_RECOGNITION && <div
             onClick={startCamera}
             style={{
               backgroundColor: 'var(--card)',
@@ -2092,7 +2174,7 @@ export const WelcomeRegistrationScreen: React.FC<WelcomeRegistrationProps> = ({ 
                 <Camera size={14} /> Open Camera
               </button>
             )}
-          </div>
+          </div>}
         </div>
 
         {errorMessage && (

@@ -234,18 +234,37 @@ export function App() {
     }
   };
 
+  // Swipe Down on Main Menu opens Capture & Ask Questions (Visualization)
+  const handleSwipeDownOnMenu = () => {
+    if (!isAuthenticated) {
+      speechEngine.speak('Please register or log in first.');
+      return;
+    }
+    if (currentPage !== 'menu') return;
+    analytics.trackEvent('gesture_navigation', { direction: 'down', from_screen: currentPage });
+    speechEngine.playCue('success');
+    speechEngine.speak('Opening Capture and Ask Questions.');
+    setCurrentPage('visualization');
+  };
+
   // Device Sensor Shake Handlers
-  // Shake device: ALWAYS close any product and return to Main Menu
+  // Shake device: ALWAYS close & reset any product and return to Main Menu
   const handleShakeOnce = () => {
     if (!isAuthenticated) return;
-    speechEngine.speak('Returning to Main Menu.');
+    speechEngine.stopListening();
+    speechEngine.stopSpeaking();
+    setAlbumUserId(undefined);
     setCurrentPage('menu');
+    speechEngine.speak('Returning to Main Menu.');
   };
 
   const handleShakeTwice = () => {
     if (!isAuthenticated) return;
-    speechEngine.speak('Returning to Main Menu.');
+    speechEngine.stopListening();
+    speechEngine.stopSpeaking();
+    setAlbumUserId(undefined);
     setCurrentPage('menu');
+    speechEngine.speak('Returning to Main Menu.');
   };
 
   if (isAuthenticated && biometricLocked) {
@@ -319,7 +338,7 @@ export function App() {
       onSwipeLeft={handleSwipeLeft}
       onSwipeRight={handleSwipeRight}
       onSwipeUp={handleSwipeUp}
-      onSwipeDown={handleLanguageToggle}
+      onSwipeDown={handleSwipeDownOnMenu}
       onLanguageToggle={handleLanguageToggle}
       onShakeOnce={handleShakeOnce}
       onShakeTwice={handleShakeTwice}

@@ -58,7 +58,7 @@ export const GlobalGestureOverlay: React.FC<GlobalGestureOverlayProps> = ({
       const z = acc.z || 0;
       const magnitude = Math.sqrt(x * x + y * y + z * z);
 
-      if (magnitude > 17) {
+      if (magnitude > 14.5) {
         const now = Date.now();
         if (now - lastShakeTime.current > 300) {
           lastShakeTime.current = now;
@@ -83,9 +83,33 @@ export const GlobalGestureOverlay: React.FC<GlobalGestureOverlayProps> = ({
       }
     };
 
-    window.addEventListener('devicemotion', handleDeviceMotion);
+    const attachMotionListener = () => {
+      window.addEventListener('devicemotion', handleDeviceMotion);
+    };
+
+    // On iOS Safari 13+, DeviceMotionEvent.requestPermission must be called on user gesture
+    const reqPerm = (DeviceMotionEvent as any)?.requestPermission;
+    const onFirstGesture = () => {
+      if (typeof reqPerm === 'function') {
+        reqPerm().then((res: string) => {
+          if (res === 'granted') attachMotionListener();
+        }).catch(() => {});
+      }
+      window.removeEventListener('touchstart', onFirstGesture, true);
+      window.removeEventListener('click', onFirstGesture, true);
+    };
+
+    if (typeof reqPerm === 'function') {
+      window.addEventListener('touchstart', onFirstGesture, { capture: true, passive: true });
+      window.addEventListener('click', onFirstGesture, { capture: true, passive: true });
+    } else {
+      attachMotionListener();
+    }
+
     return () => {
       window.removeEventListener('devicemotion', handleDeviceMotion);
+      window.removeEventListener('touchstart', onFirstGesture, true);
+      window.removeEventListener('click', onFirstGesture, true);
       if (shakeTimer.current) clearTimeout(shakeTimer.current);
     };
   }, [onShakeOnce, onShakeTwice]);
@@ -194,8 +218,14 @@ export const GlobalGestureOverlay: React.FC<GlobalGestureOverlayProps> = ({
     isHoldActive.current = false;
     speechTranscriptRef.current = '';
 
-    // On Visualize page, the screen itself owns press-and-hold photo capture
-    if (currentPage === 'visualization' || currentPage === 'visual') {
+    // On pages with dedicated hold-to-speak/capture, let the screen itself own press-and-hold
+    if (
+      currentPage === 'visualization' ||
+      currentPage === 'visual' ||
+      currentPage === 'ask-questions' ||
+      currentPage === 'feed' ||
+      currentPage === 'create-post'
+    ) {
       return;
     }
 
@@ -316,7 +346,7 @@ export const GlobalGestureOverlay: React.FC<GlobalGestureOverlayProps> = ({
   };
 
   const processGlobalVoiceCommand = async (command: string) => {
-    setVoiceStatus(`Interpreting: "${command}"`);
+    setVoiceStatus(`Heard: "${command}"`);
 
     // Clean Wake-Word Support: e.g. "Wezey, can you tell me..." or "Wezey, show me..."
     let cleanCommand = command.trim();

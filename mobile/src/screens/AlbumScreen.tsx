@@ -29,8 +29,11 @@ export const AlbumScreen: React.FC<AlbumProps> = ({ navigate, currentUser, viewi
       setFriendStatus(res.friend_status || (isOwnAlbum ? 'self' : 'none'));
       setFriendshipId(res.friendship_id || null);
 
-      if (announce && res.spoken_text) {
-        speechEngine.speak(res.spoken_text);
+      if (announce) {
+        const count = Array.isArray(res.posts) ? res.posts.length : 0;
+        speechEngine.speak(
+          `You have ${count} post${count === 1 ? '' : 's'} in My Album, scroll down to browse all your posts, or swipe left to create a new post.`
+        );
       }
     } catch (err) {
       console.error('Album load error:', err);

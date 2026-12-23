@@ -33,11 +33,15 @@ export const AskQuestionsScreen: React.FC<AskProps> = ({ navigate }) => {
   const [textInput, setTextInput] = useState<string>('');
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const holdTranscriptRef = useRef<string>('');
+  const holdActiveRef = useRef<boolean>(false);
 
   useEffect(() => {
     speechEngine.speak(
-      'Ask Questions Assistant. Top queries are Breaking News, Current Weather, and Travel Duration. Hold anywhere on the microphone or screen to speak.'
+      'Ask Questions Assistant. Top queries are Breaking News, Current Weather, and Travel Duration. Hold anywhere on screen to speak your question.'
     );
+    // Automatically request microphone access on entry so holding anywhere works seamlessly
+    speechEngine.ensureMicAccess().catch(() => {});
 
     api.getOpenAiStatus()
       .then((res) => {
@@ -141,26 +145,33 @@ export const AskQuestionsScreen: React.FC<AskProps> = ({ navigate }) => {
     }
   };
 
-  const handleMicMouseDown = () => {
+  const handleMicMouseDown = async () => {
+    if (holdActiveRef.current) return;
+    holdActiveRef.current = true;
+    holdTranscriptRef.current = '';
     setIsHolding(true);
+    speechEngine.stopSpeaking();
     speechEngine.playCue('mic_start');
-    speechEngine.speak('How can I help you?', () => {
-      speechEngine.startListening((text, isFinal) => {
-        if (isFinal) {
-          setIsHolding(false);
-          const today = new Date().toLocaleDateString();
-          const timeNow = new Date().toLocaleTimeString();
-          const hiddenPrompt = `User Question: "${text}". Today is ${today}, ${timeNow}. Please simplify and summarize the content, with layman term for easy understanding. Please just share the answer directly and nothing else for a blind listener.`;
-          executeQuery(text, hiddenPrompt);
-        }
-      });
+    await speechEngine.ensureMicAccess().catch(() => {});
+    speechEngine.startListening((text) => {
+      holdTranscriptRef.current = text;
+      setTextInput(text);
     });
   };
 
   const handleMicMouseUp = () => {
-    if (isHolding) {
-      setIsHolding(false);
-      speechEngine.stopListening();
+    if (!holdActiveRef.current) return;
+    holdActiveRef.current = false;
+    setIsHolding(false);
+    speechEngine.stopListening();
+    const spoken = holdTranscriptRef.current.trim();
+    holdTranscriptRef.current = '';
+    if (spoken) {
+      setTextInput(spoken);
+      executeQuery(spoken, spoken);
+      setTimeout(() => setTextInput(''), 200);
+    } else {
+      speechEngine.speak('I did not hear a question. Hold anywhere on screen and speak again.');
     }
   };
 
@@ -169,14 +180,24 @@ export const AskQuestionsScreen: React.FC<AskProps> = ({ navigate }) => {
     if (!textInput.trim()) return;
     const q = textInput.trim();
     setTextInput('');
-    const today = new Date().toLocaleDateString();
-    const timeNow = new Date().toLocaleTimeString();
-    const hiddenPrompt = `User Question: "${q}". Today is ${today}, ${timeNow}. Please simplify and summarize the content, with layman term for easy understanding. Please just share the answer directly and nothing else for a blind listener.`;
-    executeQuery(q, hiddenPrompt);
+    executeQuery(q, q);
   };
 
   return (
-    <div className="screen-content-responsive" style={{ backgroundColor: 'var(--paper)', display: 'flex', flexDirection: 'column' }}>
+    <div
+      onTouchStart={(e) => {
+        const tag = (e.target as HTMLElement)?.tagName;
+        if (tag === 'INPUT' || tag === 'BUTTON' || (e.target as HTMLElement)?.closest('button')) return;
+        handleMicMouseDown();
+      }}
+      onTouchEnd={(e) => {
+        const tag = (e.target as HTMLElement)?.tagName;
+        if (tag === 'INPUT' || tag === 'BUTTON' || (e.target as HTMLElement)?.closest('button')) return;
+        handleMicMouseUp();
+      }}
+      className="screen-content-responsive"
+      style={{ backgroundColor: 'var(--paper)', display: 'flex', flexDirection: 'column' }}
+    >
       <TopNavBar
         title="Ask Anything"
         showBack={true}

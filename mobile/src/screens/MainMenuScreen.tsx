@@ -9,6 +9,7 @@ import {
   Mic,
   ArrowUpRight,
   ChevronRight,
+  Globe,
 } from 'lucide-react';
 
 interface MainMenuProps {
@@ -22,7 +23,7 @@ export const MainMenuScreen: React.FC<MainMenuProps> = ({ navigate, userName }) 
 
   useEffect(() => {
     speechEngine.speak(
-      'Main Menu. Swipe left for social page, swipe right to ask a question, swipe up to visualize, swipe down to change language, and shake your phone to return to main menu.'
+      'Welcome to the main menu. You have three options: swipe to your left for Social page, swipe to your right to ask questions, or swipe down to capture and ask questions.'
     );
   }, []);
 
@@ -54,6 +55,28 @@ export const MainMenuScreen: React.FC<MainMenuProps> = ({ navigate, userName }) 
               <span>{getGreeting()}, {firstName}</span>
             </div>
             <h1 className="wz-greeting-name">What would you like to do?</h1>
+            <button
+              type="button"
+              onClick={() => handleAction('language')}
+              aria-label="Change Language between English and Bahasa Melayu"
+              style={{
+                marginTop: '0.45rem',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '0.35rem 0.78rem',
+                borderRadius: '9999px',
+                border: '1.5px solid var(--border-strong)',
+                backgroundColor: 'var(--card)',
+                color: 'var(--ink)',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              <Globe size={14} />
+              <span>Change Language (EN / BM)</span>
+            </button>
           </div>
 
           <button
@@ -100,7 +123,7 @@ export const MainMenuScreen: React.FC<MainMenuProps> = ({ navigate, userName }) 
             onPointerLeave={() => setActiveCard(null)}
             onClick={() => handleAction('visualization')}
             className={`wz-card wz-card-hero ${activeCard === 'visualization' ? 'is-pressed' : ''}`}
-            aria-label="Visualize - Camera and Reading Assistant"
+            aria-label="Capture and Ask Questions - Camera and Reading Assistant"
           >
             <div className="wz-card-top">
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
@@ -109,11 +132,11 @@ export const MainMenuScreen: React.FC<MainMenuProps> = ({ navigate, userName }) 
                 </div>
                 <span className="wz-status-chip">Camera &amp; Reading</span>
               </div>
-              <span className="wz-swipe-hint">Swipe ↑</span>
+              <span className="wz-swipe-hint">Swipe ↓</span>
             </div>
 
             <div className="wz-card-body">
-              <h2>Visualize</h2>
+              <h2>Capture &amp; Ask Questions</h2>
               <p>
                 Point your camera to describe surroundings, read printed signs or menus aloud, and ask questions about what is in front of you.
               </p>
@@ -236,8 +259,8 @@ export const MainMenuScreen: React.FC<MainMenuProps> = ({ navigate, userName }) 
             {[
               { label: '← Social', page: 'feed' },
               { label: 'Ask →', page: 'ask-questions' },
-              { label: '↑ Visualize', page: 'visualization' },
-              { label: '↓ Language', page: 'language' },
+              { label: '↓ Capture & Ask', page: 'visualization' },
+              { label: 'Language (EN/BM)', page: 'language' },
               { label: 'Sign Out', page: 'logout' },
             ].map((item) => (
               <button
@@ -252,7 +275,7 @@ export const MainMenuScreen: React.FC<MainMenuProps> = ({ navigate, userName }) 
           </div>
           <div className="wz-shake-note">
             <span>
-              Shake once for <strong>Main Menu</strong> &bull; Twice for <strong>Profile</strong>
+              Shake device anytime to <strong>close &amp; return to Main Menu</strong>
             </span>
           </div>
         </footer>

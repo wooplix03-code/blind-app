@@ -16,6 +16,10 @@ class SpeechEngine {
   private hasUserInteracted: boolean = false;
   private pendingGestureSpeech: { text: string; onEnd?: () => void; lang?: string } | null = null;
 
+  public hasInteracted(): boolean {
+    return this.hasUserInteracted;
+  }
+
   constructor() {
     if (typeof window !== 'undefined') {
       const unlockOnGesture = () => {

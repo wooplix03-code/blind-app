@@ -42,6 +42,64 @@ class AiIntegrationService
 
         $lower = strtolower($question);
 
+        // Extract clean user question if frontend wrapped it in prompt syntax
+        $cleanQuestion = $question;
+        if (preg_match('/User Question:\s*"([^"]+)"/i', $question, $m)) {
+            $cleanQuestion = trim($m[1]);
+        }
+        $cleanLower = strtolower($cleanQuestion);
+
+        // Malaysia Time & Date Query (Asia/Kuala_Lumpur)
+        if (preg_match('/\b(time|date|day|clock|pukul|tarikh|hari)\b/i', $cleanLower) && !str_contains($cleanLower, 'duration') && !str_contains($cleanLower, 'travel') && !str_contains($cleanLower, 'drive') && !str_contains($cleanLower, 'how long')) {
+            $myNow = now()->setTimezone('Asia/Kuala_Lumpur');
+            $answer = "The current time in Malaysia is " . $myNow->format('g:i A') . " on " . $myNow->format('l, j F Y') . ".";
+            AiMessage::create([
+                'ai_conversation_id' => $conversation->id,
+                'sender_role' => 'assistant',
+                'message_text' => $answer,
+                'spoken_text' => $answer,
+            ]);
+            return [
+                'session_uuid' => $conversation->session_uuid,
+                'answer' => $answer,
+                'spoken_text' => $answer,
+                'language' => $language,
+            ];
+        }
+
+        // Malaysia & Menara TRX Directions / Duration Query
+        if (str_contains($cleanLower, 'trx') || str_contains($cleanLower, 'menara trx') || str_contains($cleanLower, 'exchange 106')) {
+            $answer = "To go to Menara TRX in Kuala Lumpur by car from central Kuala Lumpur, take Jalan Sultan Ismail or Jalan Tun Razak towards the Tun Razak Exchange. The drive takes approximately 12 to 20 minutes depending on traffic. You can also take the MRT Kajang Line or Putrajaya Line directly to Tun Razak Exchange station.";
+            if (!empty($this->apiKey)) {
+                try {
+                    $res = Http::withToken($this->apiKey)->timeout(10)->post('https://api.openai.com/v1/chat/completions', [
+                        'model' => $this->model,
+                        'messages' => [
+                            ['role' => 'system', 'content' => 'You are Wezey Voice Assistant for blind users in Malaysia. Give a clear, direct spoken route and estimated driving duration to Menara TRX (Tun Razak Exchange, Kuala Lumpur) in plain text with no markdown.'],
+                            ['role' => 'user', 'content' => $cleanQuestion],
+                        ],
+                        'max_tokens' => 150,
+                    ]);
+                    if ($res->successful()) {
+                        $c = trim($res->json()['choices'][0]['message']['content'] ?? '');
+                        if (!empty($c)) $answer = $c;
+                    }
+                } catch (\Exception $e) {}
+            }
+            AiMessage::create([
+                'ai_conversation_id' => $conversation->id,
+                'sender_role' => 'assistant',
+                'message_text' => $answer,
+                'spoken_text' => $answer,
+            ]);
+            return [
+                'session_uuid' => $conversation->session_uuid,
+                'answer' => $answer,
+                'spoken_text' => $answer,
+                'language' => $language,
+            ];
+        }
+
         // Malaysia & Top 5 Breaking News Query
         if ((str_contains($lower, 'news') || str_contains($lower, 'breaking') || str_contains($lower, 'headline')) && (str_contains($lower, 'malaysia') || str_contains($lower, 'top 5') || str_contains($lower, 'top five'))) {
             $currentDate = now()->format('l, F j, Y');
@@ -201,7 +259,7 @@ class AiIntegrationService
                 Log::warning('OpenAI Chat error: ' . $e->getMessage());
             }
         } else {
-            $answer = "I received your request: '{$question}'. OpenAI integration is active! To enable live cloud LLM responses, please configure your OpenAI API Key in Settings.";
+            $answer = "Sorry, live AI answers need an OpenAI API key configured in Settings. For instant answers right now, you can ask about Malaysia breaking news, current time, weather, or travel directions.";
         }
 
         $this->logUsage($userId, 'chat', $this->model, $tokens);
@@ -285,6 +343,7 @@ class AiIntegrationService
      */
     public function describeSurroundings(?int $userId, string $imageUrl, ?string $sessionUuid = null): array
     {
+        $this->apiKey = env('OPENAI_API_KEY') ?: AppSetting::get('openai_api_key');
         $conversation = $this->getOrCreateConversation($userId, $sessionUuid, 'visualization');
         $conversation->last_image_url = $imageUrl;
         $conversation->save();
@@ -354,6 +413,7 @@ class AiIntegrationService
      */
     public function askAboutImage(?int $userId, string $question, string $sessionUuid, ?float $latitude = null, ?float $longitude = null): array
     {
+        $this->apiKey = env('OPENAI_API_KEY') ?: AppSetting::get('openai_api_key');
         $conversation = AiConversation::where('session_uuid', $sessionUuid)->first();
         if (!$conversation) {
             $conversation = $this->getOrCreateConversation($userId, $sessionUuid, 'visualization');
@@ -463,15 +523,18 @@ class AiIntegrationService
      * Retrieve 5 breaking news stories summarized simply for blind users.
      * Uses Live Google News Feed + OpenAI GPT-4o-mini conversational synthesis.
      */
-    public function getBreakingNews(?int $userId, string $country = 'us'): array
+    public function getBreakingNews(?int $userId, string $country = 'my'): array
     {
         $this->apiKey = env('OPENAI_API_KEY') ?: AppSetting::get('openai_api_key');
 
         $stories = [];
         try {
-            $feedUrl = ($country === 'in' || $country === 'IN')
-                ? 'https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en'
-                : 'https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en';
+            $c = strtolower($country);
+            $feedUrl = match ($c) {
+                'in' => 'https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en',
+                'us' => 'https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en',
+                default => 'https://news.google.com/rss?hl=en-MY&gl=MY&ceid=MY:en',
+            };
 
             $res = Http::timeout(6)->get($feedUrl);
             if ($res->successful()) {

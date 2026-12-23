@@ -71,12 +71,19 @@ export const SocialFeedScreen: React.FC<FeedProps> = ({ navigate, currentUser })
   const postRefs = useRef<(HTMLDivElement | null)[]>([]);
   const hasSpokenIntroRef = useRef<boolean>(false);
 
+  const formatOrdinal = (n: number): string => {
+    const s = ['th', 'st', 'nd', 'rd'];
+    const v = n % 100;
+    return n + (s[(v - 20) % 10] || s[v] || s[0]);
+  };
+
   const readPost = useCallback((post?: FeedPost) => {
     if (!post) return;
     speechEngine.stopSpeaking();
     const tagNames = (post.tags || []).map((t) => t.tagged_name || t.user?.name).filter(Boolean);
     const withText = tagNames.length > 0 ? ` With ${tagNames.join(', ')}.` : '';
-    speechEngine.speak(`${post.authorName} posted: ${post.caption}.${withText}`);
+    const datePart = post.timeAgo ? ` ${post.timeAgo}` : '';
+    speechEngine.speak(`${post.authorName} posted${datePart}: ${post.caption}.${withText}`);
   }, []);
 
   const fetchFeed = useCallback(async (selectedScope: 'all' | 'friends', announce = false) => {
@@ -109,18 +116,20 @@ export const SocialFeedScreen: React.FC<FeedProps> = ({ navigate, currentUser })
         setActivePostIndex(0);
 
         if (announce && mapped.length > 0) {
-          const feedTitle = currentUser?.name ? `${currentUser.name}'s Social Feed` : 'Social Feed';
           const reqHint = (res.incoming_requests_count ?? 0) > 0
             ? ` You have ${res.incoming_requests_count} pending friend request${res.incoming_requests_count === 1 ? '' : 's'}.`
             : '';
-          speechEngine.speak(`${feedTitle}.${reqHint} Tap any post to hear it read aloud.`, () => {
-            readPost(mapped[0]);
-          });
+          speechEngine.speak(
+            `Welcome to your social feed, swipe down to browse all posts, or swipe right to create a new post.${reqHint}`,
+            () => {
+              readPost(mapped[0]);
+            }
+          );
         } else if (announce && mapped.length === 0) {
           speechEngine.speak(
             selectedScope === 'friends'
               ? 'No posts from friends yet. Tap Find Friends to connect with people on Wezey.'
-              : 'Social Feed is empty right now.'
+              : 'Welcome to your social feed. There are 0 posts right now. Swipe right to create a new post.'
           );
         }
       }
@@ -161,13 +170,18 @@ export const SocialFeedScreen: React.FC<FeedProps> = ({ navigate, currentUser })
     try {
       const res = await api.likePost(postId);
       const isNowLiked = res.status === 'liked';
+      const newCount = res.likes_count ?? (posts.find((p) => p.id === postId)?.likes ?? 0) + (isNowLiked ? 1 : -1);
       speechEngine.playCue('success');
-      speechEngine.speak(res.spoken_text || (isNowLiked ? 'Liked post.' : 'Unliked post.'));
+      if (isNowLiked) {
+        speechEngine.speak(`You gave the ${formatOrdinal(Math.max(1, newCount))} like to this post.`);
+      } else {
+        speechEngine.speak('You unlike this post.');
+      }
 
       setPosts((prev) =>
         prev.map((p) =>
           p.id === postId
-            ? { ...p, likes: res.likes_count ?? p.likes, liked: isNowLiked }
+            ? { ...p, likes: Math.max(0, newCount), liked: isNowLiked }
             : p
         )
       );

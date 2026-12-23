@@ -71,7 +71,7 @@ export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentU
   };
 
   useEffect(() => {
-    speechEngine.speak('Step 1: Capture Photo. The camera is on. Tap the screen to take a photo, or choose a photo.');
+    speechEngine.speak('Please tap once to create a new post. Camera is enabled automatically. Position camera and tap once anywhere on screen to capture the photo.');
     startCamera();
 
     // Auto GPS location detection + reverse geocoding
