@@ -32,6 +32,91 @@ jobs:
           printf "%s" "$ASC_KEY_P8" > "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
           chmod 600 "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
 
+      - name: Create Apple Distribution Certificate & Temporary Keychain
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet pyjwt cryptography requests
+
+          KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          CERT_DIR="$RUNNER_TEMP/asc_certs"
+          mkdir -p "$CERT_DIR"
+
+          openssl genrsa -out "$CERT_DIR/dist.key" 2048
+          openssl req -new -key "$CERT_DIR/dist.key" \
+            -subj "/CN=Wezey CI Distribution/O=Tatt Hung/C=HK" \
+            -out "$CERT_DIR/dist.csr"
+
+          python3 - <<'PY'
+          import base64, os, time, jwt, requests
+
+          key_id = os.environ["ASC_KEY_ID"]
+          issuer_id = os.environ["ASC_ISSUER_ID"]
+          key_path = os.path.expanduser(f"~/.appstoreconnect/private_keys/AuthKey_{key_id}.p8")
+          cert_dir = os.path.join(os.environ["RUNNER_TEMP"], "asc_certs")
+
+          with open(key_path, "r") as f:
+              private_key = f.read()
+
+          now = int(time.time())
+          token = jwt.encode(
+              {"iss": issuer_id, "iat": now, "exp": now + 900, "aud": "appstoreconnect-v1"},
+              private_key,
+              algorithm="ES256",
+              headers={"kid": key_id, "typ": "JWT"},
+          )
+          headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+
+          with open(os.path.join(cert_dir, "dist.csr"), "r") as f:
+              csr_pem = f.read()
+
+          csr_b64 = "".join(line.strip() for line in csr_pem.splitlines() if "CERTIFICATE REQUEST" not in line)
+
+          resp = requests.post(
+              "https://api.appstoreconnect.apple.com/v1/certificates",
+              headers=headers,
+              json={
+                  "data": {
+                      "type": "certificates",
+                      "attributes": {
+                          "certificateType": "IOS_DISTRIBUTION",
+                          "csrContent": csr_b64,
+                      },
+                  }
+              },
+              timeout=30,
+          )
+          if resp.status_code not in (200, 201):
+              raise SystemExit(f"Failed to create cert ({resp.status_code}): {resp.text}")
+
+          cert_data = resp.json()["data"]
+          cert_id = cert_data["id"]
+          cert_content = base64.b64decode(cert_data["attributes"]["certificateContent"])
+          with open(os.path.join(cert_dir, "dist.cer"), "wb") as f:
+              f.write(cert_content)
+          print(f"Created IOS_DISTRIBUTION cert ID: {cert_id}")
+          PY
+
+          openssl x509 -inform DER -in "$CERT_DIR/dist.cer" -out "$CERT_DIR/dist.pem"
+          P12_PASS=$(openssl rand -hex 12)
+          KC_PASS=$(openssl rand -hex 12)
+          openssl pkcs12 -export -inkey "$CERT_DIR/dist.key" -in "$CERT_DIR/dist.pem" \
+            -out "$CERT_DIR/dist.p12" -passout "pass:$P12_PASS"
+
+          KC_PATH="$RUNNER_TEMP/build.keychain-db"
+          security create-keychain -p "$KC_PASS" "$KC_PATH"
+          security set-keychain-settings -lut 21600 "$KC_PATH"
+          security unlock-keychain -p "$KC_PASS" "$KC_PATH"
+          security import "$CERT_DIR/dist.p12" -k "$KC_PATH" -P "$P12_PASS" -A -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KC_PATH"
+          security list-keychains -d user -s "$KC_PATH" $(security list-keychains -d user | tr -d '"')
+
+          echo "SIGNING_IDENTITY=$(security find-identity -v -p codesigning "$KC_PATH" | grep -E 'Apple Distribution|iPhone Distribution' | head -n 1 | awk -F'"' '{print $2}')" >> "$GITHUB_ENV"
+          echo "KC_PATH=$KC_PATH" >> "$GITHUB_ENV"
+          security find-identity -v -p codesigning "$KC_PATH"
+
       - name: Create ExportOptions.plist
         run: |
           cat <<EOF > mobile/ios/App/ExportOptions.plist
@@ -55,7 +140,7 @@ jobs:
           </plist>
           EOF
 
-      - name: Archive, Re-sign Frameworks & Upload to TestFlight
+      - name: Archive, Re-sign ALL Frameworks & Upload to TestFlight
         working-directory: mobile/ios/App
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
@@ -65,7 +150,6 @@ jobs:
           set -euo pipefail
           KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
 
-          # 1. Archive cleanly (no Development device UDID required)
           xcodebuild \
             -project App.xcodeproj \
             -scheme App \
@@ -77,7 +161,6 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             archive
 
-          # 2. Export IPA (automatically fetches/creates Apple Distribution cert + App Store profile)
           xcodebuild \
             -exportArchive \
             -archivePath "$PWD/build/WEZEY.xcarchive" \
@@ -88,7 +171,6 @@ jobs:
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
 
-          # 3. Re-sign embedded vendor frameworks (fixes Firebase/GoogleAppMeasurement 90035)
           IPA_PATH=$(find "$PWD/build/export" -name "*.ipa" | head -n 1)
           echo "Exported IPA: $IPA_PATH"
           WORK_DIR="$PWD/build/resign"
@@ -97,39 +179,30 @@ jobs:
           unzip -q "$IPA_PATH" -d "$WORK_DIR"
 
           APP_PATH="$WORK_DIR/Payload/App.app"
-          SIGN_ID=$(security find-identity -v -p codesigning | grep -E "Apple Distribution|iPhone Distribution" | head -n 1 | awk -F'"' '{print $2}' || true)
-          echo "Available signing identities:"
-          security find-identity -v -p codesigning || true
+          codesign -d --entitlements - --xml "$APP_PATH" > "$WORK_DIR/entitlements.plist"
 
-          if [ -n "$SIGN_ID" ]; then
-            echo "Re-signing embedded frameworks with: $SIGN_ID"
-            codesign -d --entitlements - --xml "$APP_PATH" > "$WORK_DIR/entitlements.plist"
-            if [ -d "$APP_PATH/Frameworks" ]; then
-              for fw in "$APP_PATH/Frameworks/"*.framework; do
-                [ -e "$fw" ] || continue
-                echo "Signing $fw"
-                codesign --force --sign "$SIGN_ID" --timestamp --preserve-metadata=identifier,flags "$fw"
-              done
-            fi
-            echo "Re-signing main app bundle with entitlements..."
-            codesign --force --sign "$SIGN_ID" --timestamp --entitlements "$WORK_DIR/entitlements.plist" "$APP_PATH"
-            rm -f "$IPA_PATH"
-            (cd "$WORK_DIR" && zip -qry "$IPA_PATH" Payload)
-          else
-            echo "Warning: No Apple Distribution identity found in keychain; checking if export already signed frameworks."
+          if [ -d "$APP_PATH/Frameworks" ]; then
             for fw in "$APP_PATH/Frameworks/"*.framework; do
               [ -e "$fw" ] || continue
-              codesign -dvvv "$fw" 2>&1 | head -n 8 || true
+              echo "Re-signing framework: $fw"
+              codesign --force --sign "$SIGNING_IDENTITY" --timestamp --preserve-metadata=identifier,flags "$fw"
             done
           fi
 
-          # 4. Upload final signed IPA directly to TestFlight via App Store Connect API Key
+          echo "Re-signing main app bundle with entitlements..."
+          codesign --force --sign "$SIGNING_IDENTITY" --timestamp --entitlements "$WORK_DIR/entitlements.plist" "$APP_PATH"
+
+          rm -f "$IPA_PATH"
+          (cd "$WORK_DIR" && zip -qry "$IPA_PATH" Payload)
+
           xcrun altool --upload-app \
             --type ios \
             -f "$IPA_PATH" \
             --apiKey "$ASC_KEY_ID" \
             --apiIssuer "$ASC_ISSUER_ID"
 
-      - name: Cleanup API Key
+      - name: Cleanup Keychain & API Key
         if: always()
-        run: rm -rf "$HOME/.appstoreconnect"
+        run: |
+          [ -n "${KC_PATH:-}" ] && security delete-keychain "$KC_PATH" || true
+          rm -rf "$RUNNER_TEMP/asc_certs" "$HOME/.appstoreconnect"
