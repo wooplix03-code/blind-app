@@ -1,27 +1,93 @@
-name: Build iOS (Xcode)
+name: Build & Upload iOS to TestFlight
 on:
   workflow_dispatch:
+
 jobs:
-  build-ios:
+  build-testflight:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - working-directory: mobile
+
+      - name: Build web assets & sync Capacitor iOS
+        working-directory: mobile
         run: |
           npm ci
           npm run build
           npx cap sync ios
-      - working-directory: mobile/ios/App
-        run: xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CONFIGURATION_BUILD_DIR="$PWD/build/Release-iphoneos" build
-      - working-directory: mobile/ios/App/build/Release-iphoneos
+
+      - name: Prepare App Store Connect API Key
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
         run: |
-          mkdir -p Payload
-          cp -R App.app Payload/
-          zip -r wezey-unsigned.ipa Payload
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wezey-ios-unsigned-ipa
-          path: mobile/ios/App/build/Release-iphoneos/wezey-unsigned.ipa
+          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_KEY_P8" ]; then
+            echo "::error::Missing APP_STORE_CONNECT_KEY_ID or APP_STORE_CONNECT_API_KEY_P8 GitHub Secret."
+            exit 1
+          fi
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          printf "%s" "$ASC_KEY_P8" > "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          chmod 600 "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+
+      - name: Create ExportOptions.plist
+        run: |
+          cat <<EOF > mobile/ios/App/ExportOptions.plist
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>destination</key>
+            <string>upload</string>
+            <key>teamID</key>
+            <string>AXKUBQL42D</string>
+            <key>signingStyle</key>
+            <string>automatic</string>
+            <key>uploadSymbols</key>
+            <true/>
+            <key>manageAppVersionAndBuildNumber</key>
+            <false/>
+          </dict>
+          </plist>
+          EOF
+
+      - name: Archive & Upload Signed Build to TestFlight
+        working-directory: mobile/ios/App
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          xcodebuild \
+            -project App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/build/WEZEY.xcarchive" \
+            DEVELOPMENT_TEAM=AXKUBQL42D \
+            CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            archive
+
+          xcodebuild \
+            -exportArchive \
+            -archivePath "$PWD/build/WEZEY.xcarchive" \
+            -exportOptionsPlist "$PWD/ExportOptions.plist" \
+            -exportPath "$PWD/build/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Cleanup API Key
+        if: always()
+        run: rm -rf "$HOME/.appstoreconnect"
