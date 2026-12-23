@@ -1,0 +1,43 @@
+workflows:
+  wezey-ios-testflight:
+    name: WEZEY iOS TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    integrations:
+      app_store_connect: Wezey App Store Connect
+    environment:
+      node: 22
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.wezey.accessibility
+      vars:
+        BUNDLE_ID: com.wezey.accessibility
+        APP_STORE_APPLE_ID: "6851030650"
+    scripts:
+      - name: Build web assets & sync Capacitor iOS
+        script: |
+          cd mobile
+          npm ci
+          npm run build
+          npx cap sync ios
+
+      - name: Set up code signing settings on Xcode project
+        script: |
+          cd mobile/ios/App
+          xcode-project use-profiles
+
+      - name: Build signed IPA for TestFlight
+        script: |
+          cd mobile/ios/App
+          xcode-project build-ipa \
+            --project App.xcodeproj \
+            --scheme App \
+            --config Release \
+            --xcargs "DEVELOPMENT_TEAM=AXKUBQL42D CURRENT_PROJECT_VERSION=$BUILD_NUMBER"
+    artifacts:
+      - mobile/ios/App/build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
