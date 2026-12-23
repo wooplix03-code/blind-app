@@ -8,13 +8,18 @@ workflows:
     environment:
       node: 22
       xcode: latest
-      ios_signing:
-        distribution_type: app_store
-        bundle_identifier: com.wezey.accessibility
       vars:
         BUNDLE_ID: com.wezey.accessibility
         APP_STORE_APPLE_ID: "6851030650"
     scripts:
+      - name: Initialize keychain & fetch/create signing files
+        script: |
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --create
+          keychain add-certificates
+
       - name: Build web assets & sync Capacitor iOS
         script: |
           cd mobile
