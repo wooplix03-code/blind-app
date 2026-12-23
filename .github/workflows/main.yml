@@ -103,7 +103,7 @@ jobs:
           openssl x509 -inform DER -in "$CERT_DIR/dist.cer" -out "$CERT_DIR/dist.pem"
           P12_PASS=$(openssl rand -hex 12)
           KC_PASS=$(openssl rand -hex 12)
-          openssl pkcs12 -export -inkey "$CERT_DIR/dist.key" -in "$CERT_DIR/dist.pem" \
+          openssl pkcs12 -legacy -export -inkey "$CERT_DIR/dist.key" -in "$CERT_DIR/dist.pem" \
             -out "$CERT_DIR/dist.p12" -passout "pass:$P12_PASS"
 
           KC_PATH="$RUNNER_TEMP/build.keychain-db"
