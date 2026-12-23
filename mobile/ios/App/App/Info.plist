@@ -80,5 +80,7 @@
 	<string>WEZEY uses Face ID and Touch ID for fast, accessible biometric unlock and sign-in.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>WEZEY saves captured photos to your library when requested.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>
