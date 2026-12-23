@@ -38,7 +38,8 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
         run: |
           set -euo pipefail
-          python3 -m pip install --quiet pyjwt cryptography requests
+          python3 -m venv "$RUNNER_TEMP/asc_venv"
+          "$RUNNER_TEMP/asc_venv/bin/pip" install --quiet pyjwt cryptography requests
 
           KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
           CERT_DIR="$RUNNER_TEMP/asc_certs"
@@ -49,7 +50,7 @@ jobs:
             -subj "/CN=Wezey CI Distribution/O=Tatt Hung/C=HK" \
             -out "$CERT_DIR/dist.csr"
 
-          python3 - <<'PY'
+          "$RUNNER_TEMP/asc_venv/bin/python" - <<'PY'
           import base64, os, time, jwt, requests
 
           key_id = os.environ["ASC_KEY_ID"]
