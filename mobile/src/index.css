@@ -95,6 +95,7 @@ html, body, #root {
   width: 100%;
   max-width: 100%;
   height: 100vh;
+  height: 100dvh;
   background: var(--paper);
   position: relative;
   overflow: hidden;
@@ -123,12 +124,26 @@ html, body, #root {
 
 /* ---- TopNav Voice Pill ---- */
 .topbar-voice-pill {
+  display: none !important;
+}
+.topbar-contrast-label {
   display: none;
 }
 @media (min-width: 720px) {
   .topbar-voice-pill {
     display: flex !important;
   }
+  .topbar-contrast-label {
+    display: inline;
+  }
+}
+
+/* ---- iOS Safe Area Helpers ---- */
+.wz-safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.wz-safe-bottom {
+  padding-bottom: max(0.9rem, env(safe-area-inset-bottom, 0px));
 }
 
 /* ---- Scrollbars ---- */

@@ -76,6 +76,14 @@ export const VisualizationScreen: React.FC<VisProps> = ({ navigate }) => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isSearching]);
 
+  // Attach MediaStream once the <video> element is mounted (fixes black camera preview on iOS/mobile)
+  useEffect(() => {
+    if (isCameraActive && videoRef.current && streamRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+      videoRef.current.play().catch(() => {});
+    }
+  }, [isCameraActive]);
+
   // Start live hardware camera stream (rear camera on mobile, fallback to default webcam on PC)
   const startCamera = async () => {
     try {
@@ -310,6 +318,7 @@ export const VisualizationScreen: React.FC<VisProps> = ({ navigate }) => {
           {isCameraActive ? (
             <video
               ref={videoRef}
+              autoPlay
               playsInline
               muted
               style={{ width: '100%', height: '100%', objectFit: 'cover' }}
@@ -359,9 +368,9 @@ export const VisualizationScreen: React.FC<VisProps> = ({ navigate }) => {
               color: '#ffffff',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', fontWeight: 700 }}>
-              <Camera size={16} color="#FFFFFF" />
-              <span>Tap photo to capture</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', fontWeight: 700, whiteSpace: 'nowrap', minWidth: 0 }}>
+              <Camera size={15} color="#FFFFFF" style={{ flexShrink: 0 }} />
+              <span>Tap to capture</span>
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -373,20 +382,20 @@ export const VisualizationScreen: React.FC<VisProps> = ({ navigate }) => {
                   borderRadius: '8px',
                   color: '#ffffff',
                   padding: '2px 8px',
-                  fontSize: '0.72rem',
+                  fontSize: '0.7rem',
                   fontWeight: 700,
                   display: 'flex',
                   alignItems: 'center',
                   gap: '4px',
                   cursor: 'pointer',
-                  marginLeft: '4px',
+                  flexShrink: 0,
                 }}
               >
                 <Video size={12} />
                 <span>Live</span>
               </button>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.74rem', color: '#E7E5E4' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: '#E7E5E4', whiteSpace: 'nowrap', flexShrink: 0 }}>
               <MapPin size={12} color="#86EFAC" />
               <span>GPS Active</span>
             </div>
@@ -559,12 +568,13 @@ export const VisualizationScreen: React.FC<VisProps> = ({ navigate }) => {
       {/* Voice Hold & Bottom Dock */}
       <footer
         style={{
-          padding: '0.9rem 1.25rem',
+          padding: '0.85rem 1.1rem',
+          paddingBottom: 'max(0.9rem, env(safe-area-inset-bottom, 0px))',
           backgroundColor: 'var(--card)',
           borderTop: '1.5px solid var(--border)',
           display: 'flex',
           flexDirection: 'column',
-          gap: '0.65rem',
+          gap: '0.6rem',
         }}
       >
         <form onSubmit={handleSendText} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>

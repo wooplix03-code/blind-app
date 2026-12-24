@@ -47,8 +47,11 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   return (
     <header
       style={{
-        height: '62px',
-        padding: '0 0.9rem',
+        minHeight: 'calc(58px + env(safe-area-inset-top, 0px))',
+        paddingTop: 'env(safe-area-inset-top, 0px)',
+        paddingLeft: 'max(0.85rem, env(safe-area-inset-left, 0px))',
+        paddingRight: 'max(0.85rem, env(safe-area-inset-right, 0px))',
+        paddingBottom: '0',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -64,7 +67,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
       }}
     >
       {/* Left section: Back button or Warm Editorial Logo */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexShrink: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', minWidth: 0, flex: 1 }}>
         {showBack ? (
           <button
             onClick={onBack}
@@ -140,12 +143,14 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           <span
             style={{
               fontFamily: "'Newsreader', Georgia, serif",
-              fontSize: '1.35rem',
+              fontSize: '1.28rem',
               fontWeight: 600,
               color: 'var(--ink)',
               letterSpacing: '-0.02em',
-              marginLeft: '0.25rem',
+              marginLeft: '0.15rem',
               whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
             }}
           >
             {title}
@@ -251,7 +256,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               display: 'inline-block',
             }}
           />
-          <span className="topbar-voice-pill" style={{ display: 'inline' }}>
+          <span className="topbar-contrast-label">
             {mode === 'contrast' ? 'Paper' : 'Contrast'}
           </span>
         </button>
