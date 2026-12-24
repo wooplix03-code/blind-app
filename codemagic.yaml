@@ -34,7 +34,7 @@ workflows:
             --project App.xcodeproj \
             --scheme App \
             --config Release \
-            --xcargs "DEVELOPMENT_TEAM=AXKUBQL42D CURRENT_PROJECT_VERSION=$BUILD_NUMBER"
+            --archive-xcargs="DEVELOPMENT_TEAM=AXKUBQL42D CURRENT_PROJECT_VERSION=$BUILD_NUMBER"
     artifacts:
       - mobile/ios/App/build/ios/ipa/*.ipa
     publishing:
