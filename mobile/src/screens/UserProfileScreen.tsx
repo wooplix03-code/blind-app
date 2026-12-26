@@ -97,6 +97,10 @@ export const UserProfileScreen: React.FC<ProfileProps> = ({ navigate, currentUse
           style={{
             width: 120,
             height: 120,
+            minWidth: 120,
+            minHeight: 120,
+            flexShrink: 0,
+            aspectRatio: '1 / 1',
             borderRadius: '50%',
             padding: 4,
             border: '3px solid var(--wz-sage)',
@@ -112,7 +116,7 @@ export const UserProfileScreen: React.FC<ProfileProps> = ({ navigate, currentUse
             <img
               src={profileData.profile.avatar_url}
               alt={profileData.name || 'User'}
-              style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }}
+              style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover', display: 'block' }}
             />
           ) : (
             <div

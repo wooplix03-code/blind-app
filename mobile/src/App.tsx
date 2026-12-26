@@ -28,7 +28,13 @@ export function App() {
     return (api.getToken() || api.getUser()) ? 'menu' : 'welcome';
   });
   const [albumUserId, setAlbumUserId] = useState<number | undefined>(undefined);
-  const [currentLanguage, setCurrentLanguage] = useState<string>('en');
+  const [currentLanguage, setCurrentLanguage] = useState<string>(() => {
+    try {
+      return window.localStorage?.getItem('wezey_lang') === 'ms' ? 'ms' : 'en';
+    } catch {
+      return 'en';
+    }
+  });
 
   useEffect(() => {
     analytics.trackScreen(currentPage);
@@ -223,6 +229,18 @@ export function App() {
     speechEngine.speak('Opening Visualization Page.');
     setCurrentPage('visualization');
   };
+
+  // Keep React language state & speechEngine synced whenever currentUser profile loads
+  useEffect(() => {
+    const profileLang =
+      currentUser?.preference?.current_language ||
+      currentUser?.current_language ||
+      currentUser?.preferred_language;
+    if (profileLang === 'ms' || profileLang === 'en') {
+      setCurrentLanguage(profileLang);
+      speechEngine.setLanguage(profileLang);
+    }
+  }, [currentUser]);
 
   // Swipe Down to change language between Malay and English
   const handleLanguageToggle = () => {
