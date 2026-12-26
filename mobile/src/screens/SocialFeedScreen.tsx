@@ -221,6 +221,25 @@ export const SocialFeedScreen: React.FC<FeedProps> = ({ navigate, currentUser })
             p.userId === post.userId ? { ...p, friendStatus: 'accepted' } : p
           )
         );
+      } else if (post.friendStatus === 'accepted') {
+        await api.removeFriend(post.userId);
+        speechEngine.playCue('mic_end');
+        speechEngine.speak(`You unfriended ${post.authorName}.`);
+        setFriendsCount((c) => Math.max(0, c - 1));
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.userId === post.userId ? { ...p, friendStatus: 'none', friendshipId: null } : p
+          )
+        );
+      } else if (post.friendStatus === 'pending_sent' && post.friendshipId) {
+        await api.cancelFriendRequest(post.friendshipId);
+        speechEngine.playCue('mic_end');
+        speechEngine.speak(`Friend request to ${post.authorName} cancelled.`);
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.userId === post.userId ? { ...p, friendStatus: 'none', friendshipId: null } : p
+          )
+        );
       }
     } catch (err: any) {
       speechEngine.speak(err?.message || 'Unable to update friend status.');
@@ -599,10 +618,14 @@ export const SocialFeedScreen: React.FC<FeedProps> = ({ navigate, currentUser })
                       )}
 
                       {post.friendStatus === 'pending_sent' && (
-                        <span
+                        <button
+                          type="button"
+                          disabled={busyFriendAuthorId === post.userId}
+                          onClick={(e) => handleFriendQuickAction(post, e)}
                           style={{
                             backgroundColor: 'var(--wz-terracotta-bg)',
                             color: 'var(--wz-terracotta)',
+                            border: '1px solid var(--wz-terracotta)',
                             borderRadius: '9999px',
                             padding: '0.28rem 0.7rem',
                             fontSize: '0.74rem',
@@ -610,10 +633,11 @@ export const SocialFeedScreen: React.FC<FeedProps> = ({ navigate, currentUser })
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: '4px',
+                            cursor: 'pointer',
                           }}
                         >
-                          <Clock size={12} /> Requested
-                        </span>
+                          <Clock size={12} /> Cancel Request
+                        </button>
                       )}
 
                       {post.userId && post.friendStatus === 'pending_received' && (
@@ -640,21 +664,27 @@ export const SocialFeedScreen: React.FC<FeedProps> = ({ navigate, currentUser })
                       )}
 
                       {post.friendStatus === 'accepted' && (
-                        <span
+                        <button
+                          type="button"
+                          disabled={busyFriendAuthorId === post.userId}
+                          onClick={(e) => handleFriendQuickAction(post, e)}
+                          aria-label={`Unfriend ${post.authorName}`}
                           style={{
                             backgroundColor: 'var(--card-muted)',
                             color: 'var(--ink-soft)',
+                            border: '1px solid var(--border)',
                             borderRadius: '9999px',
-                            padding: '0.26rem 0.65rem',
+                            padding: '0.26rem 0.7rem',
                             fontSize: '0.74rem',
                             fontWeight: 700,
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: '4px',
+                            cursor: 'pointer',
                           }}
                         >
-                          <UserCheck size={12} /> Friend
-                        </span>
+                          <UserCheck size={12} /> Unfriend
+                        </button>
                       )}
                     </div>
                   </div>
@@ -829,12 +859,26 @@ export const SocialFeedScreen: React.FC<FeedProps> = ({ navigate, currentUser })
                         </div>
                       )}
 
-                      <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
+                      <div
+                        style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}
+                        onClick={(e) => e.stopPropagation()}
+                        onTouchStart={(e) => e.stopPropagation()}
+                        onTouchEnd={(e) => e.stopPropagation()}
+                        onMouseDown={(e) => e.stopPropagation()}
+                      >
                         <input
                           type="text"
                           aria-label="Write a comment"
                           value={commentInputs[post.id] || ''}
                           onClick={(e) => e.stopPropagation()}
+                          onTouchStart={(e) => e.stopPropagation()}
+                          onTouchEnd={(e) => e.stopPropagation()}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleCommentSubmit(post.id);
+                            }
+                          }}
                           onChange={(e) =>
                             setCommentInputs((prev) => ({ ...prev, [post.id]: e.target.value }))
                           }
@@ -848,6 +892,8 @@ export const SocialFeedScreen: React.FC<FeedProps> = ({ navigate, currentUser })
                             fontSize: '0.9rem',
                             color: 'var(--ink)',
                             outline: 'none',
+                            WebkitUserSelect: 'text',
+                            userSelect: 'text',
                           }}
                         />
                         <button

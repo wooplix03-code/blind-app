@@ -351,7 +351,7 @@ class AiIntegrationService
         $conversation->last_image_url = $imageUrl;
         $conversation->save();
 
-        $description = "You are in a well-lit room with people standing in front of you and an open pathway ahead.";
+        $description = "Live image description is unavailable right now. Please ensure OpenAI API credits are active.";
         $tokens = ['prompt' => 140, 'completion' => 25, 'total' => 165];
 
         if (!empty($this->apiKey)) {
@@ -387,6 +387,8 @@ class AiIntegrationService
                         'completion' => $data['usage']['completion_tokens'] ?? 25,
                         'total' => $data['usage']['total_tokens'] ?? 165,
                     ];
+                } elseif ($response->status() === 429 && str_contains($response->body(), 'insufficient_quota')) {
+                    $description = "Live image analysis is paused because the OpenAI API account has no remaining credits. Please add credits in OpenAI billing.";
                 }
             } catch (\Exception $e) {
                 Log::warning('Vision Describe Surroundings error: ' . $e->getMessage());

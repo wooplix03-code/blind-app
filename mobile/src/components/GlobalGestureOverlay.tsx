@@ -534,6 +534,12 @@ export const GlobalGestureOverlay: React.FC<GlobalGestureOverlayProps> = ({
   return (
     <div
       className="app-container"
+      onContextMenu={(e) => {
+        const tag = (e.target as HTMLElement)?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+          e.preventDefault();
+        }
+      }}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
