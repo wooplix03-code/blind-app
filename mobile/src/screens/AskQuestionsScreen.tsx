@@ -35,6 +35,8 @@ export const AskQuestionsScreen: React.FC<AskProps> = ({ navigate }) => {
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const holdTranscriptRef = useRef<string>('');
   const holdActiveRef = useRef<boolean>(false);
+  const longPressTimerRef = useRef<number | null>(null);
+  const touchStartPosRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     speechEngine.speak(
@@ -88,7 +90,8 @@ export const AskQuestionsScreen: React.FC<AskProps> = ({ navigate }) => {
     setMessages((prev) => [...prev, userMsg]);
 
     speechEngine.playCue('mic_end');
-    speechEngine.speak('Searching...');
+    const spokenLabel = displayLabel.replace(/[^\w\s.,?!'-]/g, '').trim();
+    speechEngine.speak(spokenLabel ? `You asked: ${spokenLabel}. Searching...` : 'Searching...');
     setIsSearching(true);
 
     try {
@@ -183,20 +186,61 @@ export const AskQuestionsScreen: React.FC<AskProps> = ({ navigate }) => {
     executeQuery(q, q);
   };
 
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const handleScreenTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    const tag = target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON' || target?.closest('button, input, textarea, a')) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    touchStartPosRef.current = { x: touch.clientX, y: touch.clientY };
+    clearLongPressTimer();
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      handleMicMouseDown();
+    }, 300);
+  };
+
+  const handleScreenTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!touchStartPosRef.current || holdActiveRef.current) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    const dx = Math.abs(touch.clientX - touchStartPosRef.current.x);
+    const dy = Math.abs(touch.clientY - touchStartPosRef.current.y);
+    if (dx > 10 || dy > 10) {
+      clearLongPressTimer();
+    }
+  };
+
+  const handleScreenTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    const tag = target?.tagName;
+    touchStartPosRef.current = null;
+    clearLongPressTimer();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON' || target?.closest('button, input, textarea, a')) return;
+    if (holdActiveRef.current) {
+      handleMicMouseUp();
+    }
+  };
+
   return (
     <div
-      onTouchStart={(e) => {
-        const tag = (e.target as HTMLElement)?.tagName;
-        if (tag === 'INPUT' || tag === 'BUTTON' || (e.target as HTMLElement)?.closest('button')) return;
-        handleMicMouseDown();
-      }}
-      onTouchEnd={(e) => {
-        const tag = (e.target as HTMLElement)?.tagName;
-        if (tag === 'INPUT' || tag === 'BUTTON' || (e.target as HTMLElement)?.closest('button')) return;
-        handleMicMouseUp();
+      onTouchStart={handleScreenTouchStart}
+      onTouchMove={handleScreenTouchMove}
+      onTouchEnd={handleScreenTouchEnd}
+      onTouchCancel={() => {
+        touchStartPosRef.current = null;
+        clearLongPressTimer();
+        if (holdActiveRef.current) handleMicMouseUp();
       }}
       className="screen-content-responsive"
-      style={{ backgroundColor: 'var(--paper)', display: 'flex', flexDirection: 'column' }}
+      style={{ backgroundColor: 'var(--paper)', display: 'flex', flexDirection: 'column', minHeight: 0 }}
     >
       <TopNavBar
         title="Ask Anything"
@@ -314,8 +358,10 @@ export const AskQuestionsScreen: React.FC<AskProps> = ({ navigate }) => {
       <main
         style={{
           flex: 1,
+          minHeight: 0,
           padding: '1.25rem',
           overflowY: 'auto',
+          WebkitOverflowScrolling: 'touch',
           display: 'flex',
           flexDirection: 'column',
           gap: '0.9rem',
