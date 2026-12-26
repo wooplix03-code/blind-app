@@ -168,15 +168,16 @@ export const AskQuestionsScreen: React.FC<AskProps> = ({ navigate }) => {
     }, 450);
   };
 
-  const handleMicMouseDown = async () => {
+  const handleMicMouseDown = () => {
     if (holdActiveRef.current) return;
     holdActiveRef.current = true;
     holdTranscriptRef.current = '';
     setIsHolding(true);
     speechEngine.stopSpeaking();
     speechEngine.playCue('mic_start');
-    await speechEngine.ensureMicAccess().catch(() => {});
+    // Start recognition IMMEDIATELY (mic permission is pre-requested on screen load) for zero-lag real-time capture
     speechEngine.startListening((text) => {
+      if (!text) return;
       holdTranscriptRef.current = text;
       setTextInput(text);
     });
@@ -187,15 +188,19 @@ export const AskQuestionsScreen: React.FC<AskProps> = ({ navigate }) => {
     holdActiveRef.current = false;
     setIsHolding(false);
     speechEngine.stopListening();
-    const spoken = holdTranscriptRef.current.trim();
-    holdTranscriptRef.current = '';
-    if (spoken) {
-      setTextInput(spoken);
-      executeQuery(spoken, spoken);
-      setTimeout(() => setTextInput(''), 200);
-    } else {
-      speechEngine.speak('I did not hear a question. Hold anywhere on screen and speak again.');
-    }
+
+    // Wait briefly (380ms) for the recognizer's final onresult event so quick speech is never dropped on release
+    window.setTimeout(() => {
+      const spoken = holdTranscriptRef.current.trim();
+      holdTranscriptRef.current = '';
+      if (spoken) {
+        setTextInput(spoken);
+        executeQuery(spoken, spoken);
+        window.setTimeout(() => setTextInput(''), 200);
+      } else {
+        speechEngine.speak('I did not hear a question. Hold anywhere on screen and speak again.');
+      }
+    }, 380);
   };
 
   const handleSendText = (e: React.FormEvent) => {
@@ -224,7 +229,7 @@ export const AskQuestionsScreen: React.FC<AskProps> = ({ navigate }) => {
     longPressTimerRef.current = window.setTimeout(() => {
       longPressTimerRef.current = null;
       handleMicMouseDown();
-    }, 300);
+    }, 140);
   };
 
   const handleScreenTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
