@@ -41,6 +41,7 @@ Route::prefix('v1')->group(function () {
     Route::get('/languages', [SystemConfigController::class, 'languages']);
     Route::get('/system/openai-status', [SystemConfigController::class, 'getOpenAiStatus']);
     Route::post('/system/openai-key', [SystemConfigController::class, 'setOpenAiKey'])->middleware('throttle:10,1');
+    Route::post('/system/translate', [SystemConfigController::class, 'translateText'])->middleware('throttle:120,1');
     Route::get('/location/reverse', [SystemConfigController::class, 'reverseGeocode']);
 
     // AI Assistant endpoints (Throttled: 30 requests / min)

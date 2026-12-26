@@ -18,6 +18,8 @@ class SpeechEngine {
   private voicesReady: boolean = false;
   private hasUserInteracted: boolean = false;
   private pendingGestureSpeech: { text: string; onEnd?: () => void; lang?: string } | null = null;
+  private translationCache: Map<string, string> = new Map();
+  private speakSeqId: number = 0;
 
   public hasInteracted(): boolean {
     return this.hasUserInteracted;
@@ -258,8 +260,60 @@ class SpeechEngine {
     }
 
     const chosenLang = lang || this.currentLanguage || 'en-US';
-    const localizedText = this.translateToMalayIfNeeded(cleanText, chosenLang);
+    const seqId = ++this.speakSeqId;
 
+    // Fast path: dictionary replacement first
+    const dictText = this.translateToMalayIfNeeded(cleanText, chosenLang);
+
+    // If Malay mode is active and text wasn't fully converted by the static dictionary,
+    // translate dynamically via backend /api/v1/system/translate (posts, AI answers, Visualize, questions, etc.)!
+    if (chosenLang.toLowerCase().startsWith('ms') && !lang) {
+      const cacheKey = `ms:${cleanText}`;
+      const cached = this.translationCache.get(cacheKey);
+      if (cached) {
+        this.speakDirect(cached, onEnd, chosenLang);
+        return;
+      }
+
+      // If text is already fully translated by our exact dictionary, speak instantly (0ms)
+      if (dictText !== cleanText && !/\b(the|is|are|was|were|you|your|posted|with|from|to|in|on|at|for|of|and|no|not|please|this|that|there|here|today|weather|news|car|plane|walk|bus|question|answer|photo|room|people)\b/i.test(dictText)) {
+        this.translationCache.set(cacheKey, dictText);
+        this.speakDirect(dictText, onEnd, chosenLang);
+        return;
+      }
+
+      // Otherwise call live free translator API (cached 30 days on server + in-memory on client)
+      const apiBase =
+        (typeof window !== 'undefined' && window.localStorage?.getItem('wezey_api_base')) ||
+        'https://wezey-backend.onrender.com/api/v1';
+
+      fetch(`${apiBase.replace(/\/$/, '')}/system/translate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: dictText, target_lang: 'ms' }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (seqId !== this.speakSeqId) return; // Superseded by a newer speak() call
+          const finalText = (data?.translated_text || dictText).trim();
+          if (finalText) {
+            this.translationCache.set(cacheKey, finalText);
+            this.speakDirect(finalText, onEnd, chosenLang);
+          } else {
+            this.speakDirect(dictText, onEnd, chosenLang);
+          }
+        })
+        .catch(() => {
+          if (seqId !== this.speakSeqId) return;
+          this.speakDirect(dictText, onEnd, chosenLang);
+        });
+      return;
+    }
+
+    this.speakDirect(dictText, onEnd, chosenLang);
+  }
+
+  private speakDirect(localizedText: string, onEnd?: () => void, chosenLang: string = 'en-US'): void {
     // Native Android / iOS TTS via @capacitor-community/text-to-speech
     if (Capacitor.isNativePlatform()) {
       const speakNative = (attempt = 0) => {
@@ -356,6 +410,7 @@ class SpeechEngine {
   }
 
   public stopSpeaking(): void {
+    this.speakSeqId++;
     if (Capacitor.isNativePlatform()) {
       TextToSpeech.stop().catch(() => {});
     }

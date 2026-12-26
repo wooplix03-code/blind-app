@@ -160,4 +160,58 @@ class SystemConfigController extends Controller
             'location_name' => round((float) $lat, 4) . ', ' . round((float) $lon, 4),
         ]);
     }
+
+    /**
+     * Translate any English (or mixed) text into Bahasa Melayu (or target language) for voice narration.
+     * Uses free Google Translate endpoint with 30-day cache so it works instantly even without OpenAI credits.
+     */
+    public function translateText(Request $request)
+    {
+        $text = trim((string) $request->input('text', ''));
+        $target = strtolower(substr((string) $request->input('target_lang', 'ms'), 0, 2));
+
+        if ($text === '' || !in_array($target, ['ms', 'en'], true)) {
+            return response()->json(['success' => true, 'translated_text' => $text]);
+        }
+
+        // Limit single translation payload to safe length
+        $snippet = mb_substr($text, 0, 1200);
+        $cacheKey = 'wezey_tr_' . $target . '_' . md5($snippet);
+
+        $translated = \Illuminate\Support\Facades\Cache::remember($cacheKey, now()->addDays(30), function () use ($snippet, $target) {
+            try {
+                $res = \Illuminate\Support\Facades\Http::timeout(6)->get('https://translate.googleapis.com/translate_a/single', [
+                    'client' => 'gtx',
+                    'sl' => 'auto',
+                    'tl' => $target,
+                    'dt' => 't',
+                    'q' => $snippet,
+                ]);
+                if ($res->successful()) {
+                    $json = $res->json();
+                    if (is_array($json) && isset($json[0]) && is_array($json[0])) {
+                        $out = '';
+                        foreach ($json[0] as $segment) {
+                            if (isset($segment[0]) && is_string($segment[0])) {
+                                $out .= $segment[0];
+                            }
+                        }
+                        $out = trim($out);
+                        if ($out !== '') {
+                            return $out;
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Translate error: ' . $e->getMessage());
+            }
+            return $snippet;
+        });
+
+        return response()->json([
+            'success' => true,
+            'target_lang' => $target,
+            'translated_text' => $translated,
+        ]);
+    }
 }
