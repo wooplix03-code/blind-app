@@ -33,9 +33,6 @@ export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentU
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const step2TouchStartX = useRef<number | null>(null);
-  const step3TouchStartX = useRef<number | null>(null);
-  const step4TouchStartX = useRef<number | null>(null);
   const step2WaitTimerRef = useRef<any>(null);
 
   // Attach MediaStream once the <video> element is mounted (fixes blank camera / default image on iOS)
@@ -356,8 +353,58 @@ export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentU
     p.name.toLowerCase().includes(tagQuery.trim().toLowerCase())
   );
 
+  const screenSwipeStartX = useRef<number | null>(null);
+  const screenSwipeStartY = useRef<number | null>(null);
+
+  const handleStepContainerTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    const tag = target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON' || target?.closest('button, input, textarea')) return;
+    screenSwipeStartX.current = e.touches[0].clientX;
+    screenSwipeStartY.current = e.touches[0].clientY;
+  };
+
+  const handleStepContainerTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (screenSwipeStartX.current === null || screenSwipeStartY.current === null) return;
+    const dx = e.changedTouches[0].clientX - screenSwipeStartX.current;
+    const dy = e.changedTouches[0].clientY - screenSwipeStartY.current;
+    screenSwipeStartX.current = null;
+    screenSwipeStartY.current = null;
+    // Only act on clear horizontal swipes
+    if (Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy)) return;
+
+    if (step === 2) {
+      if (dx > 0) {
+        clearTimeout(step2WaitTimerRef.current);
+        speechEngine.playCue('success');
+        setStep(3);
+        speechEngine.speak(`Tagging completed. Step 3, your current location is ${locationName}. Swipe right to proceed to caption review.`);
+      } else {
+        clearTimeout(step2WaitTimerRef.current);
+        speechEngine.playCue('mic_start');
+        speechEngine.speak('Please select or filter a friend below to tag them.');
+      }
+    } else if (step === 3 && dx > 0) {
+      setStep(4);
+      generateAiCaptionForStep4(false);
+    } else if (step === 4) {
+      if (dx < 0) {
+        // Swipe Left -> Reject & regenerate new caption
+        generateAiCaptionForStep4(true);
+      } else {
+        // Swipe Right -> Accept & publish post
+        handleFinish();
+      }
+    }
+  };
+
   return (
-    <div className="screen-content-responsive" style={{ backgroundColor: 'var(--paper)' }}>
+    <div
+      className="screen-content-responsive"
+      style={{ backgroundColor: 'var(--paper)' }}
+      onTouchStart={handleStepContainerTouchStart}
+      onTouchEnd={handleStepContainerTouchEnd}
+    >
       <TopNavBar
         title="Create Post"
         showBack={true}
@@ -545,26 +592,6 @@ export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentU
               {step === 2 && (
                 <div
                   className="craft-card"
-                  onTouchStart={(e) => {
-                    step2TouchStartX.current = e.touches[0].clientX;
-                  }}
-                  onTouchEnd={(e) => {
-                    if (step2TouchStartX.current === null) return;
-                    const dx = e.changedTouches[0].clientX - step2TouchStartX.current;
-                    step2TouchStartX.current = null;
-                    if (dx > 60) {
-                      // Swipe Right -> No tagging, proceed to Step 3
-                      clearTimeout(step2WaitTimerRef.current);
-                      speechEngine.playCue('success');
-                      setStep(3);
-                      speechEngine.speak(`Tagging completed. Step 3, your current location is ${locationName}. Swipe right to proceed to caption review.`);
-                    } else if (dx < -60) {
-                      // Swipe Left -> Yes, tag someone
-                      clearTimeout(step2WaitTimerRef.current);
-                      speechEngine.playCue('mic_start');
-                      speechEngine.speak('Please select or filter a friend below to tag them.');
-                    }
-                  }}
                   style={{ padding: '1rem 1.15rem', borderRadius: '1.2rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}
                 >
                   <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--wz-sage)' }}>
@@ -622,18 +649,6 @@ export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentU
               {step === 3 && (
                 <div
                   className="craft-card"
-                  onTouchStart={(e) => {
-                    step3TouchStartX.current = e.touches[0].clientX;
-                  }}
-                  onTouchEnd={(e) => {
-                    if (step3TouchStartX.current === null) return;
-                    const dx = e.changedTouches[0].clientX - step3TouchStartX.current;
-                    step3TouchStartX.current = null;
-                    if (dx > 60) {
-                      setStep(4);
-                      generateAiCaptionForStep4(false);
-                    }
-                  }}
                   style={{ padding: '1rem 1.15rem', borderRadius: '1.2rem' }}
                 >
                   <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--wz-sage)', marginBottom: '0.5rem' }}>
@@ -666,21 +681,6 @@ export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentU
               {step === 4 && (
                 <div
                   className="craft-card"
-                  onTouchStart={(e) => {
-                    step4TouchStartX.current = e.touches[0].clientX;
-                  }}
-                  onTouchEnd={(e) => {
-                    if (step4TouchStartX.current === null) return;
-                    const dx = e.changedTouches[0].clientX - step4TouchStartX.current;
-                    step4TouchStartX.current = null;
-                    if (dx < -60) {
-                      // Swipe Left -> Reject & regenerate new caption
-                      generateAiCaptionForStep4(true);
-                    } else if (dx > 60) {
-                      // Swipe Right -> Accept & publish post
-                      handleFinish();
-                    }
-                  }}
                   style={{ padding: '1rem 1.15rem', borderRadius: '1.2rem', display: 'flex', flexDirection: 'column', gap: '0.7rem' }}
                 >
                   <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--wz-sage)' }}>
