@@ -187,10 +187,9 @@ export const AskQuestionsScreen: React.FC<AskProps> = ({ navigate }) => {
     if (!holdActiveRef.current) return;
     holdActiveRef.current = false;
     setIsHolding(false);
-    speechEngine.stopListening();
 
-    // Wait briefly (380ms) for the recognizer's final onresult event so quick speech is never dropped on release
-    window.setTimeout(() => {
+    // Gracefully flush the speech recognizer while keeping onresult alive so every spoken word is captured!
+    speechEngine.flushAndStopListening(() => {
       const spoken = holdTranscriptRef.current.trim();
       holdTranscriptRef.current = '';
       if (spoken) {
@@ -200,7 +199,7 @@ export const AskQuestionsScreen: React.FC<AskProps> = ({ navigate }) => {
       } else {
         speechEngine.speak('I did not hear a question. Hold anywhere on screen and speak again.');
       }
-    }, 380);
+    }, 450);
   };
 
   const handleSendText = (e: React.FormEvent) => {

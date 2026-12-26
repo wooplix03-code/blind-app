@@ -252,6 +252,11 @@ class AiIntegrationService
                         'completion' => $data['usage']['completion_tokens'] ?? 35,
                         'total' => $data['usage']['total_tokens'] ?? 80,
                     ];
+                } elseif ($response->status() === 429 && str_contains($response->body(), 'insufficient_quota')) {
+                    $answer = "Live AI is temporarily paused because the OpenAI API account has no remaining credits. Please add credits in OpenAI billing to resume live answers.";
+                } else {
+                    Log::warning('OpenAI Chat non-200: ' . $response->status() . ' ' . $response->body());
+                    $answer = "Sorry, I could not get a live AI answer right now. Please try asking again in a moment.";
                 }
             } catch (\Exception $e) {
                 Log::warning('OpenAI Chat error: ' . $e->getMessage());

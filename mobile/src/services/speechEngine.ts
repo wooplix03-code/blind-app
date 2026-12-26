@@ -545,6 +545,53 @@ class SpeechEngine {
     }
   }
 
+  /**
+   * Gracefully stop recognition while KEEPING onresult alive until the final words flush,
+   * so quick speech is never dropped when the user releases their finger.
+   */
+  public flushAndStopListening(onDone: () => void, maxWaitMs = 450): void {
+    const rec = this.recognition;
+    if (!rec) {
+      this.isListening = false;
+      onDone();
+      return;
+    }
+
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      window.clearTimeout(timer);
+      try {
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.onend = null;
+      } catch {
+        // ignore
+      }
+      if (this.recognition === rec) {
+        this.recognition = null;
+      }
+      this.isListening = false;
+      onDone();
+    };
+
+    const timer = window.setTimeout(finish, maxWaitMs);
+    rec.onend = () => {
+      this.playCue('mic_end');
+      finish();
+    };
+    rec.onerror = () => {
+      finish();
+    };
+
+    try {
+      rec.stop();
+    } catch {
+      finish();
+    }
+  }
+
   public stopListening(): void {
     if (this.recognition) {
       try {
