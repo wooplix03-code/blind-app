@@ -52,13 +52,12 @@ export const GlobalGestureOverlay: React.FC<GlobalGestureOverlayProps> = ({
   React.useEffect(() => {
     const handleDeviceMotion = (event: DeviceMotionEvent) => {
       const acc = event.accelerationIncludingGravity;
-      if (!acc) return;
-      const x = acc.x || 0;
-      const y = acc.y || 0;
-      const z = acc.z || 0;
-      const magnitude = Math.sqrt(x * x + y * y + z * z);
+      const lin = event.acceleration;
+      if (!acc && !lin) return;
+      const gravMag = acc ? Math.sqrt((acc.x || 0) ** 2 + (acc.y || 0) ** 2 + (acc.z || 0) ** 2) : 0;
+      const linMag = lin ? Math.sqrt((lin.x || 0) ** 2 + (lin.y || 0) ** 2 + (lin.z || 0) ** 2) : 0;
 
-      if (magnitude > 14.5) {
+      if (gravMag > 13.0 || linMag > 8.5) {
         const now = Date.now();
         if (now - lastShakeTime.current > 300) {
           lastShakeTime.current = now;

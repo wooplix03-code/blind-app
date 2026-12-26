@@ -167,15 +167,18 @@ export function App() {
     }
     analytics.trackEvent('gesture_navigation', { direction: 'left', from_screen: currentPage });
 
-    // Main Menu -> Social Page. Social sub-pages -> Social Page. Primary pages -> Main Menu.
+    // Main Menu -> Social Page. Social sub-pages -> Social Page.
+    // Do NOT override swipes inside Create Post (Step 2 uses Swipe Left to Tag, Step 4 to regenerate caption).
+    if (currentPage === 'create-post') {
+      return;
+    }
     if (currentPage === 'menu') {
       speechEngine.speak('Opening Social Page.');
       setCurrentPage('feed');
     } else if (
       currentPage === 'album' ||
       currentPage === 'friends' ||
-      currentPage === 'search-posts' ||
-      currentPage === 'create-post'
+      currentPage === 'search-posts'
     ) {
       speechEngine.speak('Returning to Social Feed.');
       setCurrentPage('feed');
@@ -191,12 +194,16 @@ export function App() {
       return;
     }
 
-    // Only allow Swipe Right on Main Menu (-> Ask Questions) and Social Feed (-> Album)
+    // Do NOT override swipes inside Create Post (it manages Steps 2/3/4 internally).
+    if (currentPage === 'create-post') {
+      return;
+    }
+    // Only allow Swipe Right on Main Menu (-> Ask Questions) and Social Feed (-> Create Post)
     if (currentPage === 'feed') {
       analytics.trackEvent('gesture_navigation', { direction: 'right', from_screen: currentPage });
       speechEngine.playCue('success');
-      speechEngine.speak('Opening Album.');
-      setCurrentPage('album');
+      speechEngine.speak('Opening Create Post.');
+      setCurrentPage('create-post');
     } else if (currentPage === 'menu') {
       analytics.trackEvent('gesture_navigation', { direction: 'right', from_screen: currentPage });
       speechEngine.playCue('success');

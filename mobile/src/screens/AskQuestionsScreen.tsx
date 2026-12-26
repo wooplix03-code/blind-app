@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { speechEngine } from '../services/speechEngine';
 import { api } from '../services/api';
 import { TopNavBar } from '../components/TopNavBar';
-import { Mic, Newspaper, Sun, Car, Volume2, Sparkles, Key, Send, Bot, User } from 'lucide-react';
+import { Mic, Volume2, Sparkles, Key, Send, Bot, User } from 'lucide-react';
 
 interface AskProps {
   navigate: (page: string) => void;
@@ -33,6 +33,10 @@ export const AskQuestionsScreen: React.FC<AskProps> = ({ navigate }) => {
   const [textInput, setTextInput] = useState<string>('');
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const chatScrollRef = useRef<HTMLElement | null>(null);
+  const msgRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const scrollSpeakTimerRef = useRef<number | null>(null);
+  const lastSpokenMsgIdRef = useRef<string | null>(null);
   const holdTranscriptRef = useRef<string>('');
   const holdActiveRef = useRef<boolean>(false);
   const longPressTimerRef = useRef<number | null>(null);
@@ -40,7 +44,7 @@ export const AskQuestionsScreen: React.FC<AskProps> = ({ navigate }) => {
 
   useEffect(() => {
     speechEngine.speak(
-      'Ask Questions Assistant. Top queries are Breaking News, Current Weather, and Travel Duration. Hold anywhere on screen to speak your question.'
+      'Welcome to ask any questions by holding anywhere on the screen, ask the question and release your finger. You may also ask questions such as the breaking news in Malaysia today, current weather in your location, or duration from a place to another. Shake your phone to return to the main menu.'
     );
     // Automatically request microphone access on entry so holding anywhere works seamlessly
     speechEngine.ensureMicAccess().catch(() => {});
@@ -50,6 +54,12 @@ export const AskQuestionsScreen: React.FC<AskProps> = ({ navigate }) => {
         if (res.configured) setOpenAiConfigured(true);
       })
       .catch((e) => console.log('OpenAI status check error:', e));
+
+    return () => {
+      if (scrollSpeakTimerRef.current !== null) {
+        window.clearTimeout(scrollSpeakTimerRef.current);
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -123,29 +133,39 @@ export const AskQuestionsScreen: React.FC<AskProps> = ({ navigate }) => {
     }
   };
 
-  // Preset Top 3 Queries with Hidden Prompts
-  const handleTopQuery = (type: 'news' | 'weather' | 'travel') => {
-    const today = new Date().toLocaleDateString('en-MY', {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
-    const timeNow = new Date().toLocaleTimeString('en-MY', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-
-    if (type === 'news') {
-      const hiddenPrompt = `Can you tell me what are the top 5 breaking news in malaysia now. please simply and summarize the content, with layman term for easy understanding. Please just share the news directly and nothing else. The date today is today's date - [Malaysia], [${today}], [${timeNow}]`;
-      executeQuery('📰 Top 5 Breaking News in Malaysia', hiddenPrompt);
-    } else if (type === 'weather') {
-      const hiddenPrompt = `Can you tell me what is the current weather in Kuala Lumpur now. The date today is ${today} and the time is ${timeNow} - [Kuala Lumpur] [${today}] [${timeNow}]. Please simply and summarize the content, with layman term for easy understanding. Share the weather directly and nothing else.`;
-      executeQuery('⛅ Current Weather in Kuala Lumpur', hiddenPrompt);
-    } else if (type === 'travel') {
-      const hiddenPrompt = `What is the duration from Penang to 19, jalan cempaka, SD12/B, Bandar Sri Damansara. Show several modes of travelling (by car, by bus, by walking and by flight) and its duration, and nothing else. Summarize in layman term for easy understanding.`;
-      executeQuery('🚗 Duration: Penang to Bandar Sri Damansara', hiddenPrompt);
+  // Scroll-aware reader: when user scrolls to review past messages, read what is shown on screen
+  const handleChatScroll = () => {
+    if (scrollSpeakTimerRef.current !== null) {
+      window.clearTimeout(scrollSpeakTimerRef.current);
     }
+    scrollSpeakTimerRef.current = window.setTimeout(() => {
+      const container = chatScrollRef.current;
+      if (!container) return;
+      const distFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
+      if (distFromBottom < 40) return; // At bottom — don't interrupt active live answer
+      const containerRect = container.getBoundingClientRect();
+      for (let i = 0; i < messages.length; i++) {
+        const msg = messages[i];
+        const el = msgRefs.current[msg.id];
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.top >= containerRect.top - 10 && rect.top < containerRect.bottom - 60) {
+          if (lastSpokenMsgIdRef.current === msg.id) return;
+          lastSpokenMsgIdRef.current = msg.id;
+          if (msg.sender === 'user') {
+            speechEngine.speak(`You asked: ${msg.displayContent}`);
+          } else {
+            const prevUser = [...messages.slice(0, i)].reverse().find((m) => m.sender === 'user');
+            if (prevUser) {
+              speechEngine.speak(`The answer to your question: ${prevUser.displayContent} is ${msg.displayContent}`);
+            } else {
+              speechEngine.speak(msg.displayContent);
+            }
+          }
+          break;
+        }
+      }
+    }, 450);
   };
 
   const handleMicMouseDown = async () => {
@@ -330,32 +350,12 @@ export const AskQuestionsScreen: React.FC<AskProps> = ({ navigate }) => {
           </div>
         )}
 
-        {/* Everyday Topics Pills */}
-        <div style={{ paddingBottom: '0.75rem' }}>
-          <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--ink-soft)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.45rem' }}>
-            Everyday Questions
-          </div>
-          <div style={{ display: 'flex', gap: '0.5rem', overflowX: 'auto', paddingBottom: '0.2rem' }}>
-            <button onClick={() => handleTopQuery('news')} className="wz-gesture-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <Newspaper size={14} color="var(--wz-primary)" />
-              <span>Breaking News Malaysia</span>
-            </button>
-
-            <button onClick={() => handleTopQuery('weather')} className="wz-gesture-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <Sun size={14} color="var(--wz-terracotta)" />
-              <span>Current Weather</span>
-            </button>
-
-            <button onClick={() => handleTopQuery('travel')} className="wz-gesture-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <Car size={14} color="var(--wz-sage)" />
-              <span>Travel Duration</span>
-            </button>
-          </div>
-        </div>
       </div>
 
       {/* Calm Chat Thread */}
       <main
+        ref={chatScrollRef}
+        onScroll={handleChatScroll}
         style={{
           flex: 1,
           minHeight: 0,
@@ -373,6 +373,7 @@ export const AskQuestionsScreen: React.FC<AskProps> = ({ navigate }) => {
           return (
             <div
               key={msg.id}
+              ref={(el) => { msgRefs.current[msg.id] = el; }}
               style={{
                 display: 'flex',
                 justifyContent: isUser ? 'flex-end' : 'flex-start',

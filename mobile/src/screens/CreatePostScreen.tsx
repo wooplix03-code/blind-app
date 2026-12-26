@@ -34,7 +34,17 @@ export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentU
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const step2TouchStartX = useRef<number | null>(null);
+  const step3TouchStartX = useRef<number | null>(null);
+  const step4TouchStartX = useRef<number | null>(null);
   const step2WaitTimerRef = useRef<any>(null);
+
+  // Attach MediaStream once the <video> element is mounted (fixes blank camera / default image on iOS)
+  useEffect(() => {
+    if (isCameraActive && step === 1 && videoRef.current && mediaStreamRef.current) {
+      videoRef.current.srcObject = mediaStreamRef.current;
+      videoRef.current.play().catch(() => {});
+    }
+  }, [isCameraActive, step]);
 
   const stopCamera = () => {
     if (mediaStreamRef.current) {
@@ -186,12 +196,45 @@ export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentU
 
   const advanceToTagging = () => {
     setBlurWarning(null);
+    setStep(2);
     speechEngine.playCue('success');
     speechEngine.speak(
-      'Step 2: Do you want to tag anyone in this photo? Swipe left for yes, or swipe right for no.',
-      () => {
-        setStep(2);
+      'Step 2: Do you want to tag anyone in this photo? Swipe left for yes, or swipe right for no.'
+    );
+  };
+
+  const generateAiCaptionForStep4 = async (isRegenerate = false) => {
+    speechEngine.speak(
+      isRegenerate
+        ? 'Generating a new AI caption for your photo...'
+        : 'Step 4: Generating AI description for your photo...'
+    );
+    try {
+      if (capturedPhotoUrl) {
+        const aiRes = await api.aiVisualize(capturedPhotoUrl);
+        const rawDesc = (aiRes?.spoken_text || aiRes?.description || aiRes?.answer || '').trim();
+        if (rawDesc) {
+          const taggedNames = tagCandidates
+            .filter((p) => selectedTagIds.includes(p.id))
+            .map((p) => p.name);
+          const withWho = taggedNames.length > 0 ? ` with ${taggedNames.join(', ')}` : '';
+          const atWhere =
+            locationName && locationName !== 'Detecting location...' && locationName !== 'Current Location'
+              ? ` at ${locationName}`
+              : '';
+          const words = `${rawDesc}${withWho}${atWhere}`.split(/\s+/).slice(0, 22).join(' ');
+          setCaption(words);
+          speechEngine.speak(
+            `${words}. If you reject this caption, swipe left to generate a new caption, or swipe right to accept this caption and publish this post.`
+          );
+          return;
+        }
       }
+    } catch {
+      // fall through to spoken guidance
+    }
+    speechEngine.speak(
+      `Review caption: ${caption}. If you reject this caption, swipe left to generate a new caption, or swipe right to accept this caption and publish this post.`
     );
   };
 
@@ -514,7 +557,7 @@ export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentU
                       clearTimeout(step2WaitTimerRef.current);
                       speechEngine.playCue('success');
                       setStep(3);
-                      speechEngine.speak(`Tagging completed. Step 3, your current location is ${locationName}. Location completed.`);
+                      speechEngine.speak(`Tagging completed. Step 3, your current location is ${locationName}. Swipe right to proceed to caption review.`);
                     } else if (dx < -60) {
                       // Swipe Left -> Yes, tag someone
                       clearTimeout(step2WaitTimerRef.current);
@@ -577,7 +620,25 @@ export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentU
               )}
 
               {step === 3 && (
-                <div className="craft-card" style={{ padding: '1rem 1.15rem', borderRadius: '1.2rem' }}>
+                <div
+                  className="craft-card"
+                  onTouchStart={(e) => {
+                    step3TouchStartX.current = e.touches[0].clientX;
+                  }}
+                  onTouchEnd={(e) => {
+                    if (step3TouchStartX.current === null) return;
+                    const dx = e.changedTouches[0].clientX - step3TouchStartX.current;
+                    step3TouchStartX.current = null;
+                    if (dx > 60) {
+                      setStep(4);
+                      generateAiCaptionForStep4(false);
+                    }
+                  }}
+                  style={{ padding: '1rem 1.15rem', borderRadius: '1.2rem' }}
+                >
+                  <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--wz-sage)', marginBottom: '0.5rem' }}>
+                    Swipe right to proceed to Caption Review →
+                  </div>
                   <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem', fontWeight: 700, color: 'var(--ink-soft)', marginBottom: '0.5rem' }}>
                     <MapPin size={15} /> Location Name
                   </label>
@@ -603,7 +664,28 @@ export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentU
               )}
 
               {step === 4 && (
-                <div className="craft-card" style={{ padding: '1rem 1.15rem', borderRadius: '1.2rem', display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+                <div
+                  className="craft-card"
+                  onTouchStart={(e) => {
+                    step4TouchStartX.current = e.touches[0].clientX;
+                  }}
+                  onTouchEnd={(e) => {
+                    if (step4TouchStartX.current === null) return;
+                    const dx = e.changedTouches[0].clientX - step4TouchStartX.current;
+                    step4TouchStartX.current = null;
+                    if (dx < -60) {
+                      // Swipe Left -> Reject & regenerate new caption
+                      generateAiCaptionForStep4(true);
+                    } else if (dx > 60) {
+                      // Swipe Right -> Accept & publish post
+                      handleFinish();
+                    }
+                  }}
+                  style={{ padding: '1rem 1.15rem', borderRadius: '1.2rem', display: 'flex', flexDirection: 'column', gap: '0.7rem' }}
+                >
+                  <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--wz-sage)' }}>
+                    ← Swipe left for new caption · Swipe right to publish →
+                  </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--ink-soft)' }}>Post Caption</span>
                     <button
@@ -663,29 +745,9 @@ export const CreatePostScreen: React.FC<CreatePostProps> = ({ navigate, currentU
                           const next = step + 1;
                           setStep(next);
                           if (next === 3) {
-                            speechEngine.speak(`Step 3, your current location is ${locationName || 'unspecified'}. Location completed.`);
+                            speechEngine.speak(`Step 3, your current location is ${locationName || 'unspecified'}. Swipe right to proceed to caption review.`);
                           } else if (next === 4) {
-                            speechEngine.speak('Step 4: Generating short AI photo description...');
-                            try {
-                              if (capturedPhotoUrl) {
-                                const aiRes = await api.aiVisualize(capturedPhotoUrl);
-                                const rawDesc = (aiRes?.spoken_text || aiRes?.description || '').trim();
-                                if (rawDesc) {
-                                  const taggedNames = tagCandidates
-                                    .filter((p) => selectedTagIds.includes(p.id))
-                                    .map((p) => p.name);
-                                  const withWho = taggedNames.length > 0 ? ` with ${taggedNames.join(', ')}` : '';
-                                  const atWhere = locationName && locationName !== 'Detecting location...' ? ` at ${locationName}` : '';
-                                  const words = `${rawDesc}${withWho}${atWhere}`.split(/\s+/).slice(0, 20).join(' ');
-                                  setCaption(words);
-                                  speechEngine.speak(`Step 4: ${words}. Message completed. Tap Publish Post to share.`);
-                                  return;
-                                }
-                              }
-                            } catch {
-                              // fallback to existing caption
-                            }
-                            speechEngine.speak(`Step 4: Review caption: ${caption}. Message completed.`);
+                            await generateAiCaptionForStep4(false);
                           }
                         }
                   }

@@ -9,7 +9,10 @@ class SpeechEngine {
   private recognition: any = null;
   private audioCtx: AudioContext | null = null;
   private voices: SpeechSynthesisVoice[] = [];
-  public currentLanguage: string = 'en-US';
+  public currentLanguage: string =
+    (typeof window !== 'undefined' && window.localStorage?.getItem('wezey_lang') === 'ms')
+      ? 'ms-MY'
+      : 'en-US';
   public isListening: boolean = false;
   private micPermissionGranted: boolean = false;
   private voicesReady: boolean = false;
@@ -95,11 +98,57 @@ class SpeechEngine {
   public setLanguage(lang: 'en' | 'ms' | string): void {
     if (lang === 'ms' || lang.startsWith('ms')) {
       this.currentLanguage = 'ms-MY';
+      try { window.localStorage?.setItem('wezey_lang', 'ms'); } catch {}
     } else {
       this.currentLanguage = 'en-US';
+      try { window.localStorage?.setItem('wezey_lang', 'en'); } catch {}
     }
     const voice = this.getBestHumanVoice(this.currentLanguage);
     console.log(`Language set to ${this.currentLanguage}, selected voice:`, voice?.name);
+  }
+
+  /**
+   * Translate core WEZEY English voice prompts into natural Bahasa Melayu when Malay is active.
+   */
+  private translateToMalayIfNeeded(text: string, targetLang: string): string {
+    if (!targetLang.toLowerCase().startsWith('ms')) return text;
+
+    const replacements: Array<[RegExp, string]> = [
+      [/Welcome to your social feed, swipe down to browse all posts, or swipe right to create a new post\./gi, 'Selamat datang ke suapan sosial anda. Leret ke bawah untuk melihat semua hantaran, atau leret ke kanan untuk mencipta hantaran baharu.'],
+      [/Welcome to your social feed\. There are 0 posts right now\. Swipe right to create a new post\./gi, 'Selamat datang ke suapan sosial anda. Tiada hantaran buat masa ini. Leret ke kanan untuk mencipta hantaran baharu.'],
+      [/Welcome to ask any questions by holding anywhere on the screen, ask the question and release your finger\. You may also ask questions such as the breaking news in Malaysia today, current weather in your location, or duration from a place to another\. Shake your phone to return to the main menu\./gi, 'Selamat datang ke Tanya Soalan. Tekan dan tahan di mana-mana bahagian skrin, ajukan soalan anda dan lepaskan jari. Anda juga boleh bertanya tentang berita terkini di Malaysia hari ini, cuaca semasa di lokasi anda, atau tempoh perjalanan dari satu tempat ke tempat lain. Goncang telefon anda untuk kembali ke menu utama.'],
+      [/Opening Social Page\./gi, 'Membuka Halaman Sosial.'],
+      [/Returning to Social Feed\./gi, 'Kembali ke Suapan Sosial.'],
+      [/Returning to Main Menu\./gi, 'Kembali ke Menu Utama.'],
+      [/Opening Ask Questions\./gi, 'Membuka Tanya Soalan.'],
+      [/Opening Create Post\./gi, 'Membuka Cipta Hantaran.'],
+      [/Opening Visualization Page\./gi, 'Membuka Halaman Visualisasi.'],
+      [/Opening Album\./gi, 'Membuka Album.'],
+      [/Please tap once to create a new post\. Camera is enabled automatically\. Position camera and tap once anywhere on screen to capture the photo\./gi, 'Sila ketik sekali untuk mencipta hantaran baharu. Kamera diaktifkan secara automatik. Halakan kamera dan ketik sekali di mana-mana bahagian skrin untuk mengambil gambar.'],
+      [/Photo captured\./gi, 'Gambar telah diambil.'],
+      [/Step 2: Do you want to tag anyone in this photo\? Swipe left for yes, or swipe right for no\./gi, 'Langkah 2: Adakah anda ingin menanda sesiapa dalam gambar ini? Leret ke kiri untuk ya, atau leret ke kanan untuk tidak.'],
+      [/System is waiting\. Please swipe left to tag someone or swipe right to proceed to the next step\./gi, 'Sistem sedang menunggu. Sila leret ke kiri untuk menanda seseorang atau leret ke kanan untuk meneruskan ke langkah seterusnya.'],
+      [/Please select or filter a friend below to tag them\./gi, 'Sila pilih atau tapis rakan di bawah untuk menanda mereka.'],
+      [/Tagging completed\. Step 3, your current location is /gi, 'Penandaan selesai. Langkah 3, lokasi semasa anda ialah '],
+      [/Swipe right to proceed to caption review\./gi, 'Leret ke kanan untuk meneruskan ke semakan kapsyen.'],
+      [/If you reject this caption, swipe left to generate a new caption, or swipe right to accept this caption and publish this post\./gi, 'Jika anda menolak kapsyen ini, leret ke kiri untuk menjana kapsyen baharu, atau leret ke kanan untuk menerima kapsyen ini dan menerbitkan hantaran.'],
+      [/Generating a new AI caption for your photo\.\.\./gi, 'Menjana kapsyen AI baharu untuk gambar anda...'],
+      [/Publishing your post to Wezey\.\.\./gi, 'Menerbitkan hantaran anda ke Wezey...'],
+      [/Your post has been created successfully\./gi, 'Hantaran anda telah berjaya diterbitkan.'],
+      [/You asked: /gi, 'Anda bertanya: '],
+      [/The answer to your question: /gi, 'Jawapan kepada soalan anda: '],
+      [/Searching\.\.\./gi, 'Sedang mencari...'],
+      [/I did not hear a question\. Hold anywhere on screen and speak again\./gi, 'Saya tidak mendengar soalan. Tekan dan tahan di mana-mana bahagian skrin dan bercakap semula.'],
+      [/You gave the /gi, 'Anda memberi tanda suka ke-'],
+      [/ like to this post\./gi, ' pada hantaran ini.'],
+      [/You unlike this post\./gi, 'Anda telah membatalkan suka pada hantaran ini.'],
+    ];
+
+    let out = text;
+    for (const [pattern, malay] of replacements) {
+      out = out.replace(pattern, malay);
+    }
+    return out;
   }
 
   /**
@@ -209,12 +258,13 @@ class SpeechEngine {
     }
 
     const chosenLang = lang || this.currentLanguage || 'en-US';
+    const localizedText = this.translateToMalayIfNeeded(cleanText, chosenLang);
 
     // Native Android / iOS TTS via @capacitor-community/text-to-speech
     if (Capacitor.isNativePlatform()) {
       const speakNative = (attempt = 0) => {
         TextToSpeech.speak({
-          text: cleanText,
+          text: localizedText,
           lang: chosenLang,
           rate: 0.95,
           pitch: 1.05,
@@ -231,7 +281,7 @@ class SpeechEngine {
               return;
             }
             console.warn('Native TTS error, falling back to Web Speech:', err);
-            this.speakWeb(cleanText, onEnd, chosenLang);
+            this.speakWeb(localizedText, onEnd, chosenLang);
           });
       };
 
@@ -241,7 +291,7 @@ class SpeechEngine {
       return;
     }
 
-    this.speakWeb(cleanText, onEnd, chosenLang);
+    this.speakWeb(localizedText, onEnd, chosenLang);
   }
 
   private speakWeb(cleanText: string, onEnd?: () => void, chosenLang?: string): void {

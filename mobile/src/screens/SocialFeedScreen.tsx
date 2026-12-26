@@ -494,6 +494,7 @@ export const SocialFeedScreen: React.FC<FeedProps> = ({ navigate, currentUser })
                     setActivePostIndex(idx);
                     readPost(post);
                   }}
+                  onDoubleClick={(e) => handleLike(post.id, e)}
                   className="craft-card"
                   style={{
                     flexShrink: 0,

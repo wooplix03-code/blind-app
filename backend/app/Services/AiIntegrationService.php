@@ -156,22 +156,18 @@ class AiIntegrationService
 
         // Travel Duration (Penang to Bandar Sri Damansara or general travel)
         if (str_contains($lower, 'penang') && (str_contains($lower, 'damansara') || str_contains($lower, 'cempaka') || str_contains($lower, 'duration') || str_contains($lower, 'travel') || str_contains($lower, 'distance'))) {
-            $answer = "From Penang to 19, Jalan Cempaka, Bandar Sri Damansara, here are your travel durations: "
-                . "By Car: 3 hours and 50 minutes via North-South Expressway, covering 352 kilometers. "
-                . "By Flight: 1 hour and 35 minutes total, including a 55-minute direct flight from Penang to Subang Airport followed by a 20-minute drive. "
-                . "By Bus: 5 hours and 15 minutes from Penang Sentral to TBS Kuala Lumpur. "
-                . "By Walking: 74 hours continuous walking distance.";
+            $answer = "To travel from Penang to Bandar Sri Damansara, 3 hours 50 minutes by car, 1 hour 35 minutes by plane, 3 days by walking, 5 hours 15 minutes by bus.";
 
             if (!empty($this->apiKey)) {
                 try {
-                    $systemPrompt = "You are Wezey Voice Assistant for blind users. Summarize travel duration from Penang to 19, Jalan Cempaka, SD12/B, Bandar Sri Damansara by car, flight, bus, and walking. Present in layman terms, direct and clear for voice speech with no markdown.";
+                    $systemPrompt = "You are Wezey Voice Assistant for blind users. Reply with ONE short sentence in this exact style: 'To travel from X to Y, 3 hours 50 minutes by car, 1 hour 35 minutes by plane, 3 days by walking, 5 hours 15 minutes by bus.' No extra explanation or markdown.";
                     $res = Http::withToken($this->apiKey)->timeout(10)->post('https://api.openai.com/v1/chat/completions', [
                         'model' => $this->model,
                         'messages' => [
                             ['role' => 'system', 'content' => $systemPrompt],
                             ['role' => 'user', 'content' => $question],
                         ],
-                        'max_tokens' => 180,
+                        'max_tokens' => 100,
                     ]);
                     if ($res->successful()) {
                         $content = trim($res->json()['choices'][0]['message']['content'] ?? '');
@@ -226,6 +222,8 @@ class AiIntegrationService
         $systemPrompt = "You are Wezey, an intelligent, empathetic voice assistant created specifically for blind and visually impaired users. "
             . "System date is {$currentDate}, and time is {$currentTime}. "
             . "Always simplify and summarize your answer in simple layman terms for easy understanding. "
+            . "If the user asks for travel duration or distance between places, reply in ONE concise sentence using this exact style: 'To travel from X to Y, 5 hours by car, 1 hour by plane, 356 days by walking, 3 hours by train.' "
+            . "If the user asks for weather without specifying a city, start with 'The current weather in Kuala Lumpur is ...' "
             . "Share the answer directly and nothing else. Plain conversational speech, no markdown tables, asterisks, bullet points, or code formatting. "
             . "Respond in {$language} or matching the user's language.";
 
@@ -643,7 +641,7 @@ class AiIntegrationService
         // If OpenAI is configured, generate a conversational briefing
         if (!empty($this->apiKey)) {
             try {
-                $prompt = "You are Wezey Voice Assistant. Give a short, natural 2-sentence conversational weather report for {$locationName}: temperature {$temp}°C, condition {$condition}, humidity {$humidity}%, wind {$windSpeed}. Make it pleasant for a blind listener via speech.";
+                $prompt = "You are Wezey Voice Assistant. Give a short, natural 1-2 sentence weather report starting EXACTLY with 'The current weather in {$locationName} is ': temperature {$temp}°C, condition {$condition}, humidity {$humidity}%, wind {$windSpeed}. Plain speech for a blind listener.";
                 $aiRes = Http::withToken($this->apiKey)->timeout(8)->post('https://api.openai.com/v1/chat/completions', [
                     'model' => $this->model,
                     'messages' => [['role' => 'user', 'content' => $prompt]],
